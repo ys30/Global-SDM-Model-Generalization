@@ -1,0 +1,29 @@
+name: Regional specification contrasts
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/60_regional_specification.R'
+      - '.github/workflows/regional-specification.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contrasts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          path: inputs/pa
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+      - run: Rscript scripts/60_regional_specification.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regional-specification
+          path: results/regional_specification/
