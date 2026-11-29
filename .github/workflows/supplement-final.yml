@@ -1,0 +1,53 @@
+name: Extended manuscript supplement
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/57_supplement_final.R'
+      - '.github/workflows/supplement-final.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  supplement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-tables
+          path: inputs/base
+          run-id: 46220131037
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-direct
+          path: inputs/direct
+          run-id: 46222343534
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: block-sensitivity
+          path: inputs/block
+          run-id: 46233080899
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          path: inputs/pa
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: novelty-summary
+          path: inputs/novelty
+          run-id: 46176460174
+          github-token: ${{ github.token }}
+      - run: Rscript scripts/57_supplement_final.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manuscript-supplement-extended
+          path: results/supplement_final/
