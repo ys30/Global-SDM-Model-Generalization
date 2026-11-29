@@ -1,0 +1,12 @@
+module,run_id,script,artifact,scope
+"pa-final","46214801713","51_pa_final.R","pa-final","198 taxa; 876 cells; AUC/AP/Brier"
+"po-summary","46080290351","35_po_summary.R","po-summary","197 taxa; independent PA; nine models"
+"nested-revised","46130551719","40_nested_revised.R","nested-revised","183 taxa; stable ridge paths"
+"buffer-revised","45932793650","31_buffer_revised.R","buffer-revised","193 taxa; matched size/spatial contrasts"
+"maxnet-summary","46167896472","42_maxnet_summary.R","maxnet-summary","194 taxa; 16 configurations"
+"hierarchical-summary","46171085195","44_hierarchical_summary.R","hierarchical-summary","112 taxa; three-region pilot"
+"novelty-summary","46176460174","47_novelty_summary.R","novelty-summary","198 taxa; six selectors"
+"mechanism-uncertainty","46208949599","49_mechanism_uncertainty.R","mechanism-uncertainty","25 coefficients; corrected indexing"
+"novelty-mechanism","46179109820","48_novelty_mechanism.R","novelty-mechanism","weighted regression"
+"oof-summary","45711196169","08_oof_summary.R","","historical numeric-only OOF; separate estimand"
+"fold-score-diagnostic","45715826396","09_fold_score_diagnostic.R","","historical numeric-only OOF diagnostics"
