@@ -31,7 +31,7 @@ jobs:
           git clone https://github.com/rspatial/disdat.git /tmp/disdat
           git -C /tmp/disdat checkout 71b878e85ea02764386cfcdbff97816a8f18a8df
           R CMD INSTALL /tmp/disdat
-          Rscript -e 'install.packages(c("sf","remotes")); remotes::install_version("glmnet",version=Sys.getenv("GLMNET_VERSION"),upgrade="never"); stopifnot(as.character(packageVersion("glmnet"))==Sys.getenv("GLMNET_VERSION"))'
+          Rscript -e 'install.packages(c("sf","remotes")); remotes::install_version("glmnet",version=Sys.getenv("GLMNET_VERSION"),upgrade="never"); stopifnot(packageVersion("glmnet")==package_version(Sys.getenv("GLMNET_VERSION")))'
       - run: Rscript scripts/58_ridge_version.R
       - uses: actions/upload-artifact@v4
         with:
