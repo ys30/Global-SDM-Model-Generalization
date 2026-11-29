@@ -1,0 +1,47 @@
+name: Supplement numerical and specification update
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/62_supplement_v2.R'
+      - '.github/workflows/supplement-v2.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  supplement:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-extended
+          path: inputs/base
+          run-id: 46236257278
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ridge-version-summary
+          path: inputs/ridge
+          run-id: 46283606925
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: regional-specification
+          path: inputs/spec
+          run-id: 46295167343
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: specification-block
+          path: inputs/block
+          run-id: 46305369143
+          github-token: ${{ github.token }}
+      - run: Rscript scripts/62_supplement_v2.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manuscript-supplement-v2
+          path: results/supplement_v2/
