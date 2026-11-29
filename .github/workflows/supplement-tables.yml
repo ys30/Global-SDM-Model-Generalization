@@ -1,0 +1,77 @@
+name: Manuscript supplementary tables
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/54_supplement_tables.R'
+      - '.github/workflows/supplement-tables.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tables:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          path: inputs/pa
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: po-summary
+          path: inputs/po
+          run-id: 46080290351
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nested-revised
+          path: inputs/nested
+          run-id: 46130551719
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-revised
+          path: inputs/buffer
+          run-id: 45932793650
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: maxnet-summary
+          path: inputs/maxent
+          run-id: 46167896472
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: hierarchical-summary
+          path: inputs/hierarchical
+          run-id: 46171085195
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: novelty-summary
+          path: inputs/selection
+          run-id: 46176460174
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: mechanism-uncertainty
+          path: inputs/mechanism
+          run-id: 46208949599
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: novelty-mechanism
+          path: inputs/regression
+          run-id: 46179109820
+          github-token: ${{ github.token }}
+      - run: Rscript scripts/54_supplement_tables.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manuscript-supplement-tables
+          path: results/supplement/
