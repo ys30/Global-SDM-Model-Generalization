@@ -1,0 +1,13 @@
+author,year,title,doi,role,novelty_boundary
+"Elith et al.","2020","Presence-only and Presence-absence Data for Comparing Species Distribution Modeling Methods","10.17161/bi.v15i2.13384","Data provenance","Same benchmark; not independent replication"
+"Valavi et al.","2022","Predictive performance of presence-only species distribution models: a benchmark study with reproducible code","10.1002/ecm.1486","PO benchmark","225 species; algorithm comparison already established"
+"Valavi et al.","2023","Flexible species distribution modelling methods perform well on spatially separated testing data","10.1111/geb.13639","Closest prior study","Same six-region dataset; 226 taxa; 10 methods; approximately 75 km PO spatial separation"
+"Norberg et al.","2019","A comprehensive evaluation of predictive performance of 33 species distribution models at species and community levels","10.1002/ecm.1370","Multiple metrics and joint models","Multi-metric and macro species evaluation not novel"
+"Roberts et al.","2017","Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure","10.1111/ecog.02881","Spatial validation","Blocking is established"
+"Hijmans","2012","Cross-validation of species distribution models: removing spatial sorting bias and calibration with a null model","10.1890/11-0826.1","Spatial evaluation bias","Prior spatial bias and null benchmark"
+"Helmstetter et al.","2021","Balancing transferability and complexity of species distribution models for rare species conservation","10.1111/ddi.13174","Complexity and transfer","Complexity-transfer tradeoff established"
+"Warren and Seifert","2011","Ecological niche modeling in Maxent: the importance of model complexity and the performance of model selection criteria","10.1890/10-1171.1","MaxEnt complexity","Complexity and regularization already studied"
+"Mesgaran et al.","2014","Here be dragons: a tool for quantifying novelty due to covariate range and correlation change when projecting species distribution models","10.1111/ddi.12209","Environmental novelty","Range and covariance novelty established"
+"Friedman et al.","2010","Regularization Paths for Generalized Linear Models via Coordinate Descent","10.18637/jss.v033.i01","Numerical methods","Warm-start path fitting established"
+"Saito and Rehmsmeier","2015","The Precision-Recall Plot Is More Informative than the ROC Plot When Evaluating Binary Classifiers on Imbalanced Datasets","10.1371/journal.pone.0118432","Metrics","Precision recall complements ROC"
+"Kass et al.","2024","Achieving higher standards in species distribution modeling by leveraging the diversity of available software","10.1111/ecog.07346","Software standards","Software choice and reproducible workflow are existing concerns"
