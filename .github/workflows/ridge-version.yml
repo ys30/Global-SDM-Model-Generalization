@@ -1,0 +1,39 @@
+name: Ridge version and path sensitivity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/58_ridge_version.R'
+      - '.github/workflows/ridge-version.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        region: [AWT, NSW]
+        version: ['5.2', '4.1-8']
+    env:
+      TARGET_REGION: ${{ matrix.region }}
+      GLMNET_VERSION: ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libudunits2-dev libgdal-dev libgeos-dev libproj-dev gfortran
+          git clone https://github.com/rspatial/disdat.git /tmp/disdat
+          git -C /tmp/disdat checkout 71b878e85ea02764386cfcdbff97816a8f18a8df
+          R CMD INSTALL /tmp/disdat
+          Rscript -e 'install.packages(c("sf","remotes")); remotes::install_version("glmnet",version=Sys.getenv("GLMNET_VERSION"),upgrade="never"); stopifnot(as.character(packageVersion("glmnet"))==Sys.getenv("GLMNET_VERSION"))'
+      - run: Rscript scripts/58_ridge_version.R
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ridge-version-${{ matrix.region }}-${{ matrix.version }}
+          path: results/ridge_version/
