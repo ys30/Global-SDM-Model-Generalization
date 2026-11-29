@@ -1,12 +1,12 @@
-module,run_id,script,artifact,scope
-"pa-final","46214801713","51_pa_final.R","pa-final","198 taxa; 876 cells; AUC/AP/Brier"
-"po-summary","46080290351","35_po_summary.R","po-summary","197 taxa; independent PA; nine models"
-"nested-revised","46130551719","40_nested_revised.R","nested-revised","183 taxa; stable ridge paths"
-"buffer-revised","45932793650","31_buffer_revised.R","buffer-revised","193 taxa; matched size/spatial contrasts"
-"maxnet-summary","46167896472","42_maxnet_summary.R","maxnet-summary","194 taxa; 16 configurations"
-"hierarchical-summary","46171085195","44_hierarchical_summary.R","hierarchical-summary","112 taxa; three-region pilot"
-"novelty-summary","46176460174","47_novelty_summary.R","novelty-summary","198 taxa; six selectors"
-"mechanism-uncertainty","46208949599","49_mechanism_uncertainty.R","mechanism-uncertainty","25 coefficients; corrected indexing"
-"novelty-mechanism","46179109820","48_novelty_mechanism.R","novelty-mechanism","weighted regression"
-"oof-summary","45711196169","08_oof_summary.R","","historical numeric-only OOF; separate estimand"
-"fold-score-diagnostic","45715826396","09_fold_score_diagnostic.R","","historical numeric-only OOF diagnostics"
+module,run_id,script,artifact,scope,artifact_id,github_reported_sha256,expired_at_audit
+"pa-final","46214801713","51_pa_final.R","pa-final","198 taxa; 876 cells; AUC/AP/Brier",15291655948,"4ef4d0e9e10d214c86e985dccf9ecf8eeab137c9a6506e54c38a7956088d5874",false
+"po-summary","46080290351","35_po_summary.R","po-summary","197 taxa; independent PA; nine models",15236561442,"b77438d054a7821eaaad53435b3da88efcc95b9a5ff8829b82df4272fb96a9aa",false
+"nested-revised","46130551719","40_nested_revised.R","nested-revised","183 taxa; stable ridge paths",15257815587,"54ec8305e5d2c22bd0a87baf88a67c6def26679639ef89d268fa5b29abcb8b1d",false
+"buffer-revised","45932793650","31_buffer_revised.R","buffer-revised","193 taxa; matched size/spatial contrasts",15169953173,"b8896be2407662d631501f6f559ca9912fbdfe3dce9350b835c9c5e846c55e1d",false
+"maxnet-summary","46167896472","42_maxnet_summary.R","maxnet-summary","194 taxa; 16 configurations",15272740591,"349ac1e8e7be09f8d00f557cdd1e0ea70bde5ee045820480071eabb5e5b3a4c7",false
+"hierarchical-summary","46171085195","44_hierarchical_summary.R","hierarchical-summary","112 taxa; three-region pilot",15272834864,"0190a6db0d53a25da8dd8b23aaf3ac77b4b4b358ba504c078cbd4e1cb48f7777",false
+"novelty-summary","46176460174","47_novelty_summary.R","novelty-summary","198 taxa; six selectors",15276140794,"5d19d12239f3ca359740e0f9307ca6ab7750fbcca712f6f4a62c39b6767adb28",false
+"mechanism-uncertainty","46208949599","49_mechanism_uncertainty.R","mechanism-uncertainty","25 coefficients; corrected indexing",15288253702,"57b540444887fa3be3f3e62c5377860bc7cd48aca8f0362f7d646d798f9b2db6",false
+"novelty-mechanism","46179109820","48_novelty_mechanism.R","novelty-mechanism","weighted regression",15276917161,"99450a0b91b30b8713856e6534f2da02daadb207920b0e820879dc00b7062a98",false
+"oof-summary","45711196169","08_oof_summary.R","recovered-oof-summary","historical numeric-only OOF; separate estimand",15067787113,"a2e73eea82b03d6d9da50e25ff52944930ba2b4b1172416865e6e106b16a5471",false
+"fold-score-diagnostic","45715826396","09_fold_score_diagnostic.R","fold-score-diagnostic","historical numeric-only OOF diagnostics",15069587259,"4a85793a24f2d1bdcf767614ecbb90c2fe200f19b5ab9cff305eb8de04090314",false
