@@ -1,0 +1,101 @@
+name: Manuscript remaining results audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/manuscript-remaining-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-v3
+          path: supplement
+          run-id: 46453185203
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          path: pa
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nested-revised
+          path: nested
+          run-id: 46130551719
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: nested-combined
+          path: old
+          run-id: 45854203614
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: hierarchical-summary
+          path: hierarchical
+          run-id: 46171085195
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: po-summary
+          path: po
+          run-id: 46080290351
+          github-token: ${{ github.token }}
+      - name: Verify remaining estimates
+        shell: python
+        run: |
+          import csv,json,math,pathlib,statistics,collections
+          def read(p):
+              with open(p,newline="",encoding="utf-8-sig") as f: return list(csv.DictReader(f))
+          idx={r["table"]:r["filename"] for r in read("supplement/table_index.csv")}
+          def table(t): return read("supplement/"+idx[t])
+          checks=[]
+          def check(label,actual,expected,tol=0):
+              actual=float(actual)
+              checks.append(dict(label=label,actual=actual,expected=expected,tolerance=tol,passed=math.isclose(actual,expected,rel_tol=0,abs_tol=tol)))
+          def contrast(t,m,values):
+              rows=[r for r in table(t) if r["contrast"]==m]
+              if len(rows)!=1:
+                  checks.append(dict(label=t+m,matches=len(rows),passed=False))
+                  return
+              for field,v in values.items(): check(m+" "+field,rows[0][field],v,0 if field=="n" else .0000051)
+          contrast("S08","quadratic_minus_linear_delta_total",dict(n=193,mean=-.01671,lower=-.02990,upper=-.00342))
+          contrast("S08","quadratic_minus_linear_delta_spatial",dict(n=193,mean=-.01220,lower=-.02336,upper=-.00232))
+          for m,v in [("ridge_linear_minus_linear",.01280),("ridge_quadratic_minus_quadratic",.02360)]:
+              contrast("S08",m+"_delta_total",dict(n=193,mean=v))
+              r=next(r for r in table("S08") if r["contrast"]==m+"_delta_spatial")
+              check(m+" spatial interval includes zero",int(float(r["lower"])<=0<=float(r["upper"])),1)
+          check("PA taxa",len(read("pa/sp.csv")),198)
+          check("PA cells",len(read("pa/w.csv")),876)
+          check("PO taxa",len(read("po/species.csv")),197)
+          check("nested revised taxa",len(read("nested/sp.csv")),183)
+          models=["ridge_l_fixed","ridge_l_tuned","ridge_q_fixed","ridge_q_tuned","xgb_fixed","xgb_tuned"]
+          cells=collections.defaultdict(dict)
+          for r in read("nested/outer.csv"):
+              if r["auc"] not in ("NA","") and math.isfinite(float(r["auc"])):
+                  cells[tuple(r[k] for k in ("region","group","species","fold"))][r["model"]]=float(r["auc"])
+          check("nested revised complete cells",sum(all(m in z for m in models) for z in cells.values()),832)
+          old=next(r for r in read("old/global.csv") if r["scope"]=="region_weighted")
+          for m,v in [("ridge_l",.01510),("ridge_q",.02396),("xgb",-.00335)]:
+              check("historical nested "+m,old["delta_"+m],v,.0000051)
+          h=read("hierarchical/fit_audit.csv")
+          check("hierarchical fits",len(h),110)
+          check("hierarchical zero exit codes",sum(float(r["opt_code"])==0 for r in h),110)
+          z=[r for r in h if r["spec"]=="linear_random_pc"]
+          check("random slope fits",len(z),55)
+          check("singular random slope fits",sum(r["singular"].upper()=="TRUE" for r in z),4)
+          report=dict(manuscript="v0.11",checks=checks,total=len(checks),passed=sum(r["passed"] for r in checks))
+          pathlib.Path("remaining-audit.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          assert all(r["passed"] for r in checks)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manuscript-remaining-audit
+          path: remaining-audit.json
