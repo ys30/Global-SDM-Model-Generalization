@@ -1,0 +1,10 @@
+package,version,scope
+Rcpp,1.1.2,main
+sf,1.1-3,main
+glmnet,5.2,main
+xgboost,3.2.1.1,main
+maxnet,0.1.4,main
+lme4,2.1-0,main
+mgcv,1.9-5,main
+RANN,2.6.3,main
+glmnet,4.1-8,version_audit_only
