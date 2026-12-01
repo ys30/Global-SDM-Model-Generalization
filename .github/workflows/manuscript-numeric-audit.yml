@@ -64,9 +64,12 @@ jobs:
           for field,value in [("delete_min",.02120),("delete_max",.02844),("taxon_weighted",.02499)]:
               check("interaction "+field,r[field],value,.0000051)
           for method, vals in [("single_default",[-.588,-.382,-.105,-.011,.054]),("single_tight",[-.594,-.412,-.125,.027,.074])]:
-              for term,value in zip(("scale(logit_prev)","scale(log_ridge_condition)","scale(env_median)","scale(log_n)","rank_deficient"),vals):
-                  r=next(r for r in d if r["method"]==method and abs(float(r["lambda"])-.01)<1e-9 and r["term"]==term)
-                  check(method+" "+term,r["coefficient"],value,.0005001)
+              for term,value in zip(("scale(logit_prev)","scale(log_ridge_condition)","scale(env_median)","scale(log_n)","rank_deficientTRUE"),vals):
+                  matches=[r for r in d if r["method"]==method and abs(float(r["lambda"])-.01)<1e-9 and r["term"]==term]
+                  if len(matches)!=1:
+                      checks.append(dict(label=method+" "+term, expected=value, matches=len(matches), passed=False))
+                  else:
+                      check(method+" "+term,matches[0]["coefficient"],value,.0005001)
           report={"manuscript":"v0.11","source_run":46453185203,"checks":checks,"passed":sum(x["passed"] for x in checks),"total":len(checks)}
           pathlib.Path("numeric-audit.json").write_text(json.dumps(report,indent=2))
           print(json.dumps(report,indent=2))
