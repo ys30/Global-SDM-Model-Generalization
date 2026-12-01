@@ -1,0 +1,71 @@
+{
+  "status": "candidate archive; figure review and author approvals pending",
+  "manuscript": "manuscript/manuscript_v0.17.md",
+  "source_commit": "80c1b68c97f9ccd0a57c019af3d1a7b47bbd2f51",
+  "artifacts": [
+    {
+      "run_id": 46217927671,
+      "artifact_id": 15292129136,
+      "name": "paper-figures-batch-one",
+      "bytes": 592346,
+      "digest": "sha256:e15b53f071cc73c5b81013fcdc2e7b7efab2c0feb1dc014288ff2487161b5c54",
+      "expires_at": "2027-02-27T02:54:32Z"
+    },
+    {
+      "run_id": 46218384733,
+      "artifact_id": 15293245684,
+      "name": "paper-figures-batch-two",
+      "bytes": 532822,
+      "digest": "sha256:14ced01a99c7c1c21974a95fe9cd5acf5499cc7c6649728573523aa69699a8a7",
+      "expires_at": "2027-02-27T03:00:44Z"
+    },
+    {
+      "run_id": 46453185203,
+      "artifact_id": 15395841002,
+      "name": "manuscript-supplement-v3",
+      "bytes": 410483,
+      "digest": "sha256:4a78486e1789f3b37fda876b3bbe7064c3b81bde3a10291e8aab038e9e5de6e1",
+      "expires_at": "2027-02-28T15:41:17Z"
+    },
+    {
+      "run_id": 46698043651,
+      "artifact_id": 15514398501,
+      "name": "manuscript-numeric-audit",
+      "bytes": 1407,
+      "digest": "sha256:9e8d26fd19b0e83a0c20f0b8b84100515693db005fd3635e293edb3efb239d5c",
+      "expires_at": "2027-03-01T17:00:37Z"
+    },
+    {
+      "run_id": 46703161323,
+      "artifact_id": 15519510555,
+      "name": "manuscript-core-audit",
+      "bytes": 2157,
+      "digest": "sha256:b47a2e8220013f51896b638468b415882c7f6d8514db87a8ebe883e281fe8297",
+      "expires_at": "2027-03-01T17:26:29Z"
+    },
+    {
+      "run_id": 46707097415,
+      "artifact_id": 15518402588,
+      "name": "manuscript-remaining-audit",
+      "bytes": 773,
+      "digest": "sha256:637e549ac02da0c20efb79d8f448618c142c75f8402f9cb8e1a8a158deeede41",
+      "expires_at": "2027-03-01T17:46:42Z"
+    },
+    {
+      "run_id": 46513287772,
+      "artifact_id": 15422544708,
+      "name": "supplement-integrity-manifest",
+      "bytes": 2068,
+      "digest": "sha256:83bf73b08895400c5d92938a1a0df9f87d4cd8c1e83af672aafa7da954b88b72",
+      "expires_at": "2027-02-28T21:07:06Z"
+    },
+    {
+      "run_id": 46737581581,
+      "artifact_id": 15536871274,
+      "name": "historical-core-environment-smoke",
+      "bytes": 2009,
+      "digest": "sha256:ee0b08ebe6733a1762510d7ca43a5cd00fa38e905769f5676eb67c3d52518509",
+      "expires_at": "2027-03-01T20:25:42Z"
+    }
+  ]
+}
