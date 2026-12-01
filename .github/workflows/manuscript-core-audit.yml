@@ -1,0 +1,95 @@
+name: Manuscript core results reconciliation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/manuscript-core-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-v3
+          path: supplement
+          run-id: 46453185203
+          github-token: ${{ github.token }}
+      - name: Check core manuscript estimates
+        shell: python
+        run: |
+          import csv, json, math, pathlib, statistics
+          root=pathlib.Path("supplement")
+          def read(p):
+              with p.open(newline="",encoding="utf-8-sig") as f:
+                  return list(csv.DictReader(f))
+          idx={r["table"]:r["filename"] for r in read(root/"table_index.csv")}
+          checks=[]
+          def check(label, actual, expected, tol=0.0000051):
+              actual=float(actual)
+              checks.append(dict(label=label,actual=actual,expected=expected,tolerance=tol,passed=math.isclose(actual,expected,rel_tol=0,abs_tol=tol)))
+          def table(t): return read(root/idx[t])
+          def row(t, **keys):
+              z=[r for r in table(t) if all(r.get(k)==v for k,v in keys.items())]
+              if len(z)!=1:
+                  checks.append(dict(label=t+str(keys),matches=len(z),passed=False))
+                  return {}
+              return z[0]
+          def fields(t,keys,values):
+              r=row(t,**keys)
+              for k,v in values.items():
+                  if k not in r:
+                      checks.append(dict(label=t+str(keys)+k,passed=False,reason="missing field"))
+                  else: check(t+str(keys)+k,r[k],v)
+          for m,k,v in [("ridge_linear","auc",.69210),("xgb_shallow","ap",.28686),("xgb_shallow","brier",.10377)]:
+              fields("S02",{"model":m},{k:v})
+              z=table("S02")
+              check("best model "+k,float(row("S02",model=m)[k]),(min if k=="brier" else max)(float(r[k]) for r in z))
+          for metric,vals in {"auc":(.01423,.00190,.02761),"ap":(.01236,.00282,.02167),"brier":(-.02302,-.02814,-.01827)}.items():
+              fields("S03",{"model":"ridge_linear","metric":metric},dict(zip(("mean","lower","upper"),vals)))
+          for metric,v in [("auc",.00023),("ap",.01609),("brier",-.02601)]:
+              fields("S03",{"model":"xgb_shallow","metric":metric},{"mean":v})
+          for metric,vals in {"auc":(-.01400,-.02803,-.00054),"ap":(.00373,-.00996,.01702),"brier":(-.00299,-.00558,-.00066)}.items():
+              fields("S19",{"metric":metric},dict(zip(("mean","lower","upper"),vals)))
+          fields("S19",{"metric":"auc"},{"n":198,"taxa_favor_xgb":96})
+          fields("S19",{"metric":"brier"},{"taxa_favor_xgb":114})
+          for m,v in [("delta_ridge_l",-.00042),("delta_ridge_q",.00011),("delta_xgb",-.00335)]:
+              fields("S07",{"contrast":m},{"mean":v,"n":183})
+              r=row("S07",contrast=m)
+              if r: check(m+" interval includes zero",int(float(r["lower"])<=0<=float(r["upper"])),1,0)
+          for m,v in [("maxnet_lqh",.72498),("maxnet_l",.69692),("xgb_shallow",.71435)]:
+              check("PO "+m,statistics.mean(float(r["auc."+m]) for r in table("S04")),v)
+          fields("S09",{"model":"maxnet_lqh_r1"},{"auc":.72746})
+          for m,v in [("lqhpt_minus_lqh_r0.5",-.00882),("lqhpt_minus_lqh_r4",.00090),("complexity_interaction_r0.5",-.00586),("complexity_interaction_r4",.00385)]:
+              fields("S11",{"contrast":m},{"mean":v,"n":194})
+          for m,vals in [("hierarchical_intercept",(.08917,.05825,.12103)),("independent_ridge",(-.05733,-.08358,-.03102))]:
+              fields("S13",{"contrast":"hierarchical_pc_slopes_minus_"+m},dict(zip(("mean","lower","upper"),vals),n=112))
+          for m,v in [("quadratic",-.03861),("ridge_quadratic",-.03297),("gam_low",-.02342)]:
+              fields("S16",{"model":m,"term":"log_env"},{"coefficient":v})
+          z=table("S17")
+          check("minimum R2",min(float(r["r2_full"]) for r in z),.0403,.0000501)
+          check("maximum R2",max(float(r["r2_full"]) for r in z),.0778,.0000501)
+          for m,v in [("M1_size",.16101),("M6_combined",.15713)]:
+              fields("S15",{"version":m},{"rmse":v})
+          for m,vals in {
+              "ridge_vs_linear":(.01423,.00622,.02555),
+              "quadratic_vs_linear":(-.03129,-.04149,-.01503),
+              "xgb_vs_ridge_auc":(-.01400,-.02450,-.00163),
+              "xgb_vs_ridge_ap":(.00373,-.00595,.01136),
+              "xgb_vs_ridge_brier":(-.00299,-.00539,-.00033),
+              "M1_size":(.00326,-.00026,.00596),
+              "M6_combined":(-.00726,-.01789,.00242)}.items():
+              fields("S20",{"contrast":m},dict(zip(("mean","lower","upper"),vals)))
+          for r in table("S20"):
+              check(r["contrast"]+" deletion sign stable",int(float(r["delete_min"])*float(r["delete_max"])>0),1,0)
+          report={"manuscript":"v0.11","source_run":46453185203,"checks":checks,"passed":sum(r["passed"] for r in checks),"total":len(checks),"scope":"selected estimates in 3.1, 3.2, 3.4-3.8; buffer and remaining claims pending"}
+          pathlib.Path("core-audit.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          assert all(r["passed"] for r in checks)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manuscript-core-audit
+          path: core-audit.json
