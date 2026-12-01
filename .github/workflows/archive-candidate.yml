@@ -1,0 +1,35 @@
+name: Candidate manuscript evidence archive
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/archive-candidate.yml'
+      - 'scripts/68_archive_candidate.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: builder
+      - uses: actions/checkout@v4
+        with:
+          ref: 80c1b68c97f9ccd0a57c019af3d1a7b47bbd2f51
+          path: frozen
+      - name: Assemble candidate archive
+        working-directory: frozen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp ../builder/docs/frozen_artifact_manifest.json docs/
+          python ../builder/scripts/68_archive_candidate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Global-SDM-candidate-v0.17
+          path: frozen/Global-SDM-candidate-v0.17.zip
+          compression-level: 0
+          if-no-files-found: error
