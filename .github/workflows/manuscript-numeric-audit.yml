@@ -1,0 +1,78 @@
+name: Manuscript numerical reconciliation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/manuscript-numeric-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-v3
+          path: supplement
+          run-id: 46453185203
+          github-token: ${{ github.token }}
+      - name: Reconcile sections 3.9 to 3.11
+        shell: python
+        run: |
+          import csv, json, math, pathlib
+          root = pathlib.Path("supplement")
+          def read(name):
+              with (root / name).open(newline="", encoding="utf-8-sig") as f:
+                  return list(csv.DictReader(f))
+          a = read("S21_ridge_full.csv")
+          b = read("S22_regional_specification.csv")
+          c = read("S23_specification_sensitivity.csv")
+          d = read("S24_anomaly_coefficients.csv")
+          checks = []
+          def check(label, actual, expected, tol=0):
+              actual, expected = float(actual), float(expected)
+              checks.append(dict(label=label, actual=actual, expected=expected,
+                                 tolerance=tol, passed=math.isclose(actual, expected, rel_tol=0, abs_tol=tol)))
+          check("attempts", sum(int(r["n"]) for r in a), 21120)
+          check("failures", sum(int(r["failed"]) for r in a), 214)
+          for method, failures, auc in [("single_default",108,.78743),("single_tight",106,.92387)]:
+              z = [r for r in a if r["method"] == method]
+              check(method+" attempts", sum(int(r["n"]) for r in z),3520)
+              check(method+" failures",sum(int(r["failed"]) for r in z),failures)
+              check(method+" max AUC error",max(float(r["auc_max"]) for r in z if r["auc_max"] not in ("NA","")),auc,.0000051)
+          z = [r for r in a if r["method"].startswith("path_")]
+          check("path attempts",sum(int(r["n"]) for r in z),14080)
+          check("path successes",sum(int(r["success"]) for r in z),14080)
+          check("path max AUC error",max(float(r["auc_max"]) for r in z),.000178444,5.1e-10)
+          expected = {
+              "unpenalized_quadratic":(-.03129,-.05170,-.01314,-.04149,-.01503),
+              "penalized_quadratic":(-.00606,-.01983,.00591,-.01924,.00488),
+              "ridge_linear_gain":(.01423,.00175,.02728,.00622,.02555),
+              "ridge_quadratic_gain":(.03945,.02496,.05514,.02675,.04801),
+              "interaction":(.02523,.00851,.04249,.01068,.03336)}
+          for r in c:
+              for field,value in zip(("region_equal","lower","upper","block_lower","block_upper"),expected[r["contrast"]]):
+                  check(r["contrast"]+" "+field,r[field],value,.0000051)
+          z = [r for r in b if r["contrast"]=="interaction"]
+          check("positive regional interactions",sum(float(r["mean"])>0 for r in z),6)
+          check("regional intervals crossing zero",sum(float(r["lower"])<=0<=float(r["upper"]) for r in z),5)
+          check("regional minimum",min(float(r["mean"]) for r in z),.01877,.0000051)
+          check("regional maximum",max(float(r["mean"]) for r in z),.03251,.0000051)
+          r = next(r for r in c if r["contrast"]=="interaction")
+          for field,value in [("delete_min",.02120),("delete_max",.02844),("taxon_weighted",.02499)]:
+              check("interaction "+field,r[field],value,.0000051)
+          for method, vals in [("single_default",[-.588,-.382,-.105,-.011,.054]),("single_tight",[-.594,-.412,-.125,.027,.074])]:
+              for term,value in zip(("scale(logit_prev)","scale(log_ridge_condition)","scale(env_median)","scale(log_n)","rank_deficient"),vals):
+                  r=next(r for r in d if r["method"]==method and abs(float(r["lambda"])-.01)<1e-9 and r["term"]==term)
+                  check(method+" "+term,r["coefficient"],value,.0005001)
+          report={"manuscript":"v0.11","source_run":46453185203,"checks":checks,"passed":sum(x["passed"] for x in checks),"total":len(checks)}
+          pathlib.Path("numeric-audit.json").write_text(json.dumps(report,indent=2))
+          print(json.dumps(report,indent=2))
+          assert all(x["passed"] for x in checks), "Numerical discrepancy"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manuscript-numeric-audit
+          path: numeric-audit.json
