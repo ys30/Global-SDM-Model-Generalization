@@ -1,0 +1,79 @@
+name: Manuscript figure rendering and integrity gate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/figure-integrity.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  figures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: paper-figures-batch-one
+          path: figures
+          run-id: 46217927671
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: paper-figures-batch-two
+          path: figures
+          run-id: 46218384733
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-v3
+          path: supplement
+          run-id: 46453185203
+          github-token: ${{ github.token }}
+      - run: pip install pillow pymupdf
+      - name: Decode PNG and render PDF pairs
+        shell: python
+        run: |
+          import pathlib, json, hashlib
+          import fitz
+          from PIL import Image, ImageDraw, ImageOps, ImageStat
+          names=["fig01_study_design","fig02_pa_metrics","fig03_numerical_tuning","fig04_buffer_mechanisms","fig05_maxent_factorial","fig06_hierarchical","fig07_novelty_coefficients","fig08_selection","FigS1_resampling","FigS2","FigS3"]
+          out=pathlib.Path("review");out.mkdir(exist_ok=True)
+          report=[]
+          sheet=Image.new("RGB",(1500, len(names)*420),"white")
+          draw=ImageDraw.Draw(sheet)
+          for i,name in enumerate(names):
+              root=pathlib.Path("figures" if i<8 else "supplement")
+              png=root/(name+".png");pdf=root/(name+".pdf")
+              with Image.open(png) as im:
+                  assert im.format=="PNG"
+                  im.load()
+                  w,h=im.size
+                  assert min(w,h)>=1000
+                  image=im.convert("RGB")
+                  assert max(ImageStat.Stat(image).stddev)>2
+                  dpi=im.info.get("dpi")
+                  assert dpi and min(dpi)>=300
+              with fitz.open(pdf) as doc:
+                  assert len(doc)==1
+                  page=doc[0]
+                  pw,ph=page.rect.width,page.rect.height
+                  assert abs(w/h-pw/ph)<.01
+                  pix=page.get_pixmap(matrix=fitz.Matrix(2,2),alpha=False)
+                  rendered=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
+                  assert max(ImageStat.Stat(rendered).stddev)>2
+                  rendered.save(out/(name+"_pdf_render.png"))
+                  text=page.get_text().strip()
+                  assert text
+              for j,im in enumerate([image,rendered]):
+                  thumb=ImageOps.contain(im,(730,380))
+                  sheet.paste(thumb,(j*750+(750-thumb.width)//2,i*420+28))
+                  draw.text((j*750+12,i*420+8),name+(" PNG" if j==0 else " PDF"),fill="black")
+              report.append(dict(figure=name,width=w,height=h,dpi=dpi,pdf_points=[pw,ph],pdf_text=text,png_sha256=hashlib.sha256(png.read_bytes()).hexdigest(),pdf_sha256=hashlib.sha256(pdf.read_bytes()).hexdigest()))
+          sheet.save(out/"contact_sheet.jpg",quality=90)
+          (out/"figure_integrity.json").write_text(json.dumps(report,indent=2))
+          print("Decoded and rendered",len(report),"figure pairs; human visual review still required.")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manuscript-figure-review
+          path: review/
