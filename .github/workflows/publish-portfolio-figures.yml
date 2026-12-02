@@ -1,0 +1,44 @@
+name: Publish frozen manuscript figure assets
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/publish-portfolio-figures.yml'
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: paper-figures-batch-one
+          path: inputs/one
+          run-id: 46217927671
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: paper-figures-batch-two
+          path: inputs/two
+          run-id: 46218384733
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: manuscript-supplement-v3
+          path: inputs/supplement
+          run-id: 46453185203
+          github-token: ${{ github.token }}
+      - name: Preserve original paper figures
+        run: |
+          mkdir -p docs/figures/frozen
+          cp inputs/one/fig*.png inputs/two/fig*.png docs/figures/frozen/
+          cp inputs/supplement/FigS2.png inputs/supplement/FigS3.png docs/figures/frozen/
+          test "$(find docs/figures/frozen -name '*.png' | wc -l)" -eq 10
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/figures/frozen
+          git diff --cached --quiet || git commit -m "Publish frozen manuscript figure PNGs for project presentation"
+          git pull --rebase origin main
+          git push origin HEAD:main
