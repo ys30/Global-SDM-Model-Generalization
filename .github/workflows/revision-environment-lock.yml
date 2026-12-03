@@ -1,0 +1,62 @@
+name: GEB reconstructed environment lock
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/revision-environment-lock.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudunits2-dev libgdal-dev libgeos-dev libproj-dev gfortran
+      - name: Install pinned core packages
+        shell: Rscript {0}
+        run: |
+          install.packages("remotes")
+          pins<-read.csv("docs/core_package_pins.csv",colClasses="character")
+          pins<-pins[pins$scope=="main",]
+          for(i in seq_len(nrow(pins))){
+            p<-pins$package[i];v<-pins$version[i]
+            remotes::install_version(p,version=v,upgrade="never",dependencies=NA)
+            stopifnot(packageVersion(p)==package_version(v))
+          }
+      - name: Install pinned benchmark data
+        run: |
+          git clone https://github.com/rspatial/disdat.git /tmp/disdat
+          git -C /tmp/disdat checkout 71b878e85ea02764386cfcdbff97816a8f18a8df
+          R CMD INSTALL /tmp/disdat
+      - name: Run synthetic smoke tests
+        run: Rscript scripts/67_environment_smoke.R
+      - name: Capture reconstructed environment lock and solver source
+        shell: Rscript {0}
+        run: |
+          install.packages("renv")
+          renv::snapshot(project=getwd(),type="all",prompt=FALSE)
+          stopifnot(file.exists("renv.lock"))
+          file.copy("renv.lock","results/environment_smoke/renv.lock",overwrite=TRUE)
+          writeLines(capture.output(sessionInfo()),"results/environment_smoke/sessionInfo_locked.txt")
+          writeLines(capture.output(extSoftVersion()),"results/environment_smoke/external_versions.txt")
+          writeLines(capture.output(getAnywhere("maxnet")),"results/environment_smoke/maxnet_source.txt")
+          writeLines(capture.output(maxnet::maxnet),"results/environment_smoke/maxnet_function.txt")
+          stopifnot(packageVersion("maxnet")==package_version("0.1.4"))
+      - name: Capture OS and numerical libraries
+        run: |
+          cat /etc/os-release > results/environment_smoke/os-release.txt
+          dpkg-query -W > results/environment_smoke/system_packages.tsv
+          R CMD config BLAS_LIBS > results/environment_smoke/blas.txt
+          R CMD config LAPACK_LIBS > results/environment_smoke/lapack.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: revision-environment-lock
+          path: results/environment_smoke/
