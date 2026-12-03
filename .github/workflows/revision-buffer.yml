@@ -1,0 +1,39 @@
+name: GEB revision buffer sensitivity
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/revision-buffer.yml'
+permissions:
+  contents: read
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        region: [AWT, CAN, NSW, NZ, SA, SWI]
+        distance: [50, 200]
+    env:
+      TARGET_REGION: ${{ matrix.region }}
+      BUFFER_KM: ${{ matrix.distance }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libudunits2-dev libgdal-dev libgeos-dev libproj-dev
+          git clone https://github.com/rspatial/disdat.git /tmp/disdat
+          git -C /tmp/disdat checkout 71b878e85ea02764386cfcdbff97816a8f18a8df
+          R CMD INSTALL /tmp/disdat
+          Rscript -e 'install.packages("remotes"); p<-c(sf="1.1-3",glmnet="5.2",xgboost="3.2.1.1",RANN="2.6.3"); for(n in names(p)) remotes::install_version(n,p[[n]],upgrade="never")'
+      - run: Rscript scripts/70_revision_buffer.R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: revision-buffer-${{ matrix.distance }}-${{ matrix.region }}
+          path: results/revision_buffer/
