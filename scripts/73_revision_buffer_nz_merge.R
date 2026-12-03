@@ -1,0 +1,36 @@
+# Merge only fully completed shards. Reconstruct the original matched estimand.
+dir.create("inputs/new/revision-buffer-50-NZ",recursive=TRUE,showWarnings=FALSE)
+paths<-file.path("inputs/shards",paste0("revision-buffer-50-NZ-shard-",1:8))
+stopifnot(all(file.exists(file.path(paths,"COMPLETE"))))
+reg<-lapply(paths,function(p)read.csv(file.path(p,"registry.csv")))
+stopifnot(nrow(reg[[1]])==52,!anyDuplicated(reg[[1]]$species),all(vapply(reg,function(x)identical(x,reg[[1]]),logical(1))))
+assigned<-do.call(rbind,lapply(seq_along(paths),function(i){
+ p<-paths[i];a<-read.csv(file.path(p,"assigned_taxa.csv"))
+ stopifnot(all(a$shard==i),setequal(a$species,reg[[1]]$species[reg[[1]]$shard==i]))
+ ck<-lapply(list.files(p,pattern="^taxon_.*[.]rds$",full.names=TRUE),readRDS)
+ stopifnot(length(ck)==nrow(a),setequal(vapply(ck,function(x)x$species,character(1)),a$species))
+ a
+}))
+stopifnot(nrow(assigned)==52,!anyDuplicated(assigned$species))
+a<-do.call(rbind,lapply(paths,function(p)read.csv(file.path(p,"glm_fold_metrics.csv"))))
+keys<-c("region","group","species","fold","model")
+stopifnot(all(a$region=="NZ"),all(a$species%in%assigned$species),!anyDuplicated(a[c(keys,"arm","replicate")]),all(a$buffer_km%in%c(0,50)))
+a$design<-paste(a$arm,a$replicate,sep="_")
+b<-reshape(a[c(keys,"design","auc")],idvar=keys,timevar="design",direction="wide")
+needed<-paste0("auc.",c("full_1","buffer_1","size_matched_1","size_matched_2","size_matched_3"))
+stopifnot(all(needed%in%names(b)))
+b<-b[complete.cases(b[needed]),]
+b$random_size<-rowMeans(b[paste0("auc.size_matched_",1:3)])
+b$delta_size<-b$random_size-b$auc.full_1
+b$delta_spatial<-b$auc.buffer_1-b$random_size
+b$delta_total<-b$auc.buffer_1-b$auc.full_1
+stopifnot(all(abs(b$delta_size+b$delta_spatial-b$delta_total)<1e-12))
+models<-c("linear","quadratic","xgb_shallow","ridge_linear","ridge_quadratic")
+k<-interaction(b$region,b$group,b$species,b$fold,drop=TRUE)
+b<-b[ave(as.integer(b$model%in%models),k,FUN=sum)==length(models),]
+stopifnot(nrow(b)>0)
+p<-"inputs/new/revision-buffer-50-NZ"
+write.csv(a,file.path(p,"glm_fold_metrics.csv"),row.names=FALSE)
+write.csv(b,file.path(p,"matched.csv"),row.names=FALSE)
+write.csv(assigned,file.path(p,"assigned_taxa.csv"),row.names=FALSE)
+cat("NZ assigned taxa",nrow(assigned),"matched taxa",length(unique(b$species)),"matched cells",nrow(b)/5,"\n")
