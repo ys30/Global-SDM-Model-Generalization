@@ -49,11 +49,19 @@ jobs:
           lock$Packages$disdat<-d
           jsonlite::write_json(lock,"restore-audit/renv.lock",auto_unbox=TRUE,pretty=TRUE)
           renv::restore(lockfile="restore-audit/renv.lock",library="restore-library",prompt=FALSE)
-          actual<-installed.packages(lib.loc="restore-library")
+          # Audit restored packages plus only R-distributed base/recommended packages.
+          restored<-installed.packages(lib.loc="restore-library")
+          bundled<-installed.packages(lib.loc=.Library)
+          bundled<-bundled[!is.na(bundled[,"Priority"]) & bundled[,"Priority"]%in%c("base","recommended"),,drop=FALSE]
+          actual<-rbind(restored,bundled[!rownames(bundled)%in%rownames(restored),,drop=FALSE])
           expected<-vapply(lock$Packages,function(x)x$Version,character(1))
-          stopifnot(all(names(expected)%in%rownames(actual)))
-          stopifnot(all(actual[names(expected),"Version"]==expected))
+          observed<-actual[match(names(expected),rownames(actual)),"Version"]
+          audit<-data.frame(package=names(expected),expected=unname(expected),observed=unname(observed),source=ifelse(names(expected)%in%rownames(restored),"restored",ifelse(names(expected)%in%rownames(bundled),"R-distribution","missing")))
+          audit$pass<-vapply(seq_len(nrow(audit)),function(i)!is.na(audit$observed[i]) && package_version(audit$observed[i])==package_version(audit$expected[i]),logical(1))
+          write.csv(audit,"restore-audit/version-audit.csv",row.names=FALSE)
           write.csv(actual,"restore-audit/restored-packages.csv")
+          print(audit[!audit$pass,])
+          stopifnot(all(audit$pass))
       - name: Run smoke tests against restored library
         shell: Rscript {0}
         run: |
