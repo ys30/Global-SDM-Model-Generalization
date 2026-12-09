@@ -1,0 +1,115 @@
+name: GEB canonical buffer intervals
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/geb-v37-canonical-buffer.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-reproduction-complete
+          run-id: 47469779645
+          github-token: ${{ github.token }}
+          path: archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-common-support-audit
+          run-id: 48383988332
+          github-token: ${{ github.token }}
+          path: support
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-paired-inference
+          run-id: 48385809420
+          github-token: ${{ github.token }}
+          path: paired
+      - name: Build canonical estimand registry
+        run: |
+          python - <<'PY'
+          import csv,pathlib,collections,statistics,random,json
+          def read(p):
+              with p.open() as h:return list(csv.DictReader(h))
+          def key(r):return tuple(r[k] for k in ('region','group','species','fold'))
+          regions=['AWT','CAN','NSW','NZ','SA','SWI']
+          distances=[50,100,200]
+          common={key(r) for r in read(next(pathlib.Path('support').rglob('common_cells.csv')))}
+          assert len(common)==426 and len({k[:3] for k in common})==133
+          pairs=[('ridge_linear','linear'),('ridge_quadratic','quadratic'),('quadratic','linear'),('xgb_shallow','linear')]
+          labels=[(*p,c) for p in pairs for c in ['delta_size','delta_spatial','delta_total']]
+          data={}
+          for d in distances:
+              a=collections.defaultdict(dict)
+              for r in regions:
+                  name=f'buffer-recovery-{r}' if d==100 else f'revision-buffer-{d}-{r}'
+                  pp=[p for p in pathlib.Path('archive').rglob(name) if (p/'matched.csv').is_file()]
+                  assert len(pp)==1,pp
+                  for x in read(pp[0]/'matched.csv'):
+                      k=key(x);m=x['model'];assert m not in a[k];a[k][m]=x
+              assert len(a)=={50:837,100:760,200:507}[d]
+              data[d]={k:[float(v[m1][c])-float(v[m2][c]) for m1,m2,c in labels] for k,v in a.items()}
+          out=pathlib.Path('output');out.mkdir()
+          rows=[];B=10000
+          def quant(x,p):
+              v=sorted(x);i=(len(v)-1)*p;j=int(i);return v[j]+(i-j)*(v[min(j+1,len(v)-1)]-v[j])
+          for scope in ['distance_specific','common_support_proxy']:
+              for d in distances:
+                  keys=sorted(data[d] if scope=='distance_specific' else common)
+                  taxa=collections.defaultdict(list)
+                  for k in keys:taxa[k[:3]].append(data[d][k])
+                  by={r:[] for r in regions}
+                  for t,v in sorted(taxa.items()):by[t[0]].append([statistics.mean(x) for x in zip(*v)])
+                  # Reset seed per estimand population; common-support index order
+                  # is identical at every distance, so paired draws are identical.
+                  rng=random.Random(20261209)
+                  boot={};rm={}
+                  for r in regions:
+                      z=by[r];n=len(z);assert n>0
+                      rm[r]=[statistics.mean(x) for x in zip(*z)]
+                      boot[r]=[]
+                      for b in range(B):
+                          draw=[z[rng.randrange(n)] for _ in range(n)]
+                          boot[r].append([sum(x)/n for x in zip(*draw)])
+                  for j,(m1,m2,c) in enumerate(labels):
+                      e=statistics.mean(rm[r][j] for r in regions)
+                      bs=[sum(boot[r][b][j] for r in regions)/6 for b in range(B)]
+                      rows.append([scope,d,m1,m2,c,len(taxa),len(keys),e,quant(bs,.025),quant(bs,.975),min(rm[r][j] for r in regions),max(rm[r][j] for r in regions)])
+          assert len(rows)==72
+          fields=['scope','distance_km','model_a','model_b','component','n_taxa','n_cells','estimate','lower95','upper95','regional_min','regional_max']
+          with (out/'canonical_distance_intervals.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(fields);w.writerows(rows)
+          # Historical summary provides a point-estimate reconciliation, not a mandate to preserve old random intervals.
+          old=read(next(pathlib.Path('archive').rglob('S32_buffer_sensitivity.csv')))
+          lookup={(r['scope'],int(r['distance']),r['contrast']):r for r in old}
+          assert len(lookup)==72
+          checks=[]
+          for scope,d,m1,m2,c,n,k,e,lo,hi,rmin,rmax in rows:
+              x=lookup[scope,d,'_'.join([m1,'minus',m2,c])]
+              assert int(x['n_taxa'])==n and int(x['n_cells'])==k
+              diff=e-float(x['mean']);assert abs(diff)<1e-10,(scope,d,m1,m2,c,diff)
+              checks.append([scope,d,m1,m2,c,diff,x['lower'],x['upper'],lo,hi])
+          with (out/'historical_reconciliation.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['scope','distance_km','model_a','model_b','component','estimate_difference','historical_lower','historical_upper','canonical_lower','canonical_upper']);w.writerows(checks)
+          p=next(pathlib.Path('paired').rglob('paired_inference.csv'))
+          paired=read(p);assert len(paired)==96
+          (out/'canonical_cross_distance.csv').write_bytes(p.read_bytes())
+          # Cross-distance is a different estimand; verify its all-region points against
+          # the difference of canonical common-support means, never subtract CI endpoints.
+          ci={(r[0],r[1],r[2],r[3],r[4]):r[7] for r in rows}
+          for r in paired:
+              if r['scenario']!='all':continue
+              q=tuple(r[k] for k in ['model_a','model_b','component'])
+              assert abs(ci['common_support_proxy',200,*q]-ci['common_support_proxy',50,*q]-float(r['estimate']))<1e-10
+          (out/'README.txt').write_text('Canonical interval registry: 72 distance-specific or common-support estimands and 96 previously verified paired cross-distance estimates. 10,000 taxon bootstrap draws, seed 20261209, fixed regions, common-support shared indices across distances. Use the same registry row whenever an identical estimand appears in different SI tables; different populations or contrasts are not interchangeable. Original S25/S30/S31 files unavailable, so numbering and actual replacement remain pending. Descriptive intervals, not causal or confirmatory inference. Historical means and counts reconciled against S32_buffer_sensitivity.csv.')
+          print('Historical estimands reconciled:',len(checks),'Cross-distance rows preserved:',len(paired),'max mean discrepancy:',max(abs(x[5]) for x in checks))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geb-v37-canonical-buffer
+          path: output/
+          if-no-files-found: error
