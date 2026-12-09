@@ -1,0 +1,79 @@
+name: GEB solver replay prevalence audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/solver-prevalence-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: solver-replay-*
+          run-id: 47903394374
+          github-token: ${{ github.token }}
+          path: input/original
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: solver-replay-NZ-*
+          run-id: 47949112286
+          github-token: ${{ github.token }}
+          path: input/recovery
+      - name: Summarize matched solver diagnostics by training prevalence
+        run: |
+          python - <<'PY'
+          import csv, pathlib, collections, math, statistics, json
+          root=pathlib.Path('input')
+          files=sorted(root.rglob('metrics.csv'))
+          assert len(files)==13, files
+          rows=[r for p in files for r in csv.DictReader(p.open())]
+          key=lambda r: tuple(r[k] for k in ('region','group','species','fold','spec'))
+          index={}
+          for r in rows:
+              k=key(r)+(r['method'],)
+              assert k not in index,k
+              index[k]=r
+          base={'single_default','single_tight','path_100'}
+          keys={key(r) for r in rows if r['method'] in base}
+          assert {k[0] for k in keys}=={'AWT','CAN','NSW','NZ','SA','SWI'}
+          assert all(k+(m,) in index for k in keys for m in base)
+          def num(r,k):
+              try: return float(r[k])
+              except (ValueError,KeyError,TypeError): return math.nan
+          def success(r): return r['success'].upper()=='TRUE'
+          def bucket(p):
+              return '<0.05' if p<.05 else '0.05-<0.10' if p<.1 else '0.10-<0.20' if p<.2 else '>=0.20'
+          groups=collections.defaultdict(list)
+          for k in keys:
+              rs=[index[k+(m,)] for m in sorted(base)]
+              assert len({(r['n_train'],r['n_test'],r['train_presence'],r['test_presence'],r['prevalence']) for r in rs})==1,k
+              for r in rs:
+                  p=num(r,'prevalence')
+                  assert 0<p<1
+                  for region in ('ALL',r['region']):
+                      groups[(region,r['spec'],r['method'],bucket(p))].append(r)
+          out=pathlib.Path('audit');out.mkdir()
+          fields=['region','spec','method','prevalence_bin','attempts','failures','reference_usable','success_with_usable_reference','auc_error_gt_0_01','link_rmse_gt_0_1','median_auc_error','max_auc_error','distinct_taxon_units']
+          with (out/'prevalence_diagnostics.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(fields)
+              for k,rs in sorted(groups.items()):
+                  refs=[r for r in rs if num(r,'reference_code')==0 and num(r,'reference_gradient')<=1e-5]
+                  ok=[r for r in refs if success(r) and math.isfinite(num(r,'auc')) and math.isfinite(num(r,'ref_auc'))]
+                  e=[abs(num(r,'auc')-num(r,'ref_auc')) for r in ok]
+                  w.writerow([*k,len(rs),sum(not success(r) for r in rs),len(refs),len(ok),sum(x>.01 for x in e),sum(num(r,'link_rmse')>.1 for r in ok),statistics.median(e) if e else '',max(e) if e else '',len({key(r)[:3] for r in rs})])
+          with (out/'merged_metrics.csv').open('w',newline='') as h:
+              w=csv.DictWriter(h,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+          summary={'files':len(files),'rows':len(rows),'matched_cell_spec_keys':len(keys),'taxon_units':len({k[:3] for k in keys}),'by_region':dict(collections.Counter(k[0] for k in keys)),'methods':dict(collections.Counter(r['method'] for r in rows)),'reference_gate':'BFGS code 0 and maximum absolute gradient <=1e-5; descriptive sensitivity, not causal inference','prevalence':'training survey prevalence, not geographic rarity','alternative_methods':'selected severe cases; not pooled into primary matched comparisons'}
+          print(json.dumps(summary,indent=2))
+          (out/'summary.json').write_text(json.dumps(summary,indent=2))
+          print((out/'prevalence_diagnostics.csv').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver-prevalence-audit
+          path: audit/
+          if-no-files-found: error
