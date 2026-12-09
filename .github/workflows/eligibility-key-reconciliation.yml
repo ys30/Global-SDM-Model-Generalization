@@ -1,0 +1,56 @@
+name: GEB eligibility key reconciliation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/eligibility-key-reconciliation.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nested-eligibility-*
+          run-id: 48131515128
+          github-token: ${{ github.token }}
+          path: input
+      - name: Audit exact keys and counts
+        run: |
+          python - <<'PY'
+          import csv, pathlib, collections, json
+          root=pathlib.Path('input')
+          key=lambda r: tuple(r[k] for k in ('region','group','species'))
+          def read(name):
+              files=list(root.rglob(name))
+              assert len(files)==6, files
+              return [r for p in files for r in csv.DictReader(p.open())]
+          taxa=read('taxa.csv'); folds=read('folds.csv')
+          t={key(r):r for r in taxa}
+          f={key(r)+(r['fold'],):r for r in folds}
+          assert len(t)==len(taxa)==226
+          assert len(f)==len(folds)==1025
+          initial={k for k,r in t.items() if r['eligible']=='TRUE'}
+          assert len(initial)==205
+          assert {k[:3] for k in f}==initial
+          assert all(sum(k[:3]==x for k in f)==5 for x in initial)
+          good={k for k,r in f.items() if r['status']=='eligible_without_model_fitting'}
+          assert len(good)==832
+          counts=collections.Counter(k[:3] for k in good)
+          out=pathlib.Path('audit');out.mkdir()
+          with (out/'taxon_flow.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['region','group','species','initial_eligible','eligible_nested_folds'])
+              for k in sorted(t): w.writerow([*k,k in initial,counts[k]])
+          with (out/'eligible_fold_keys.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['region','group','species','fold']);w.writerows(sorted(good))
+          summary={'raw':len(t),'initial':len(initial),'eligible_folds':len(good),'taxa_with_any_eligible_fold':len(counts),'eligible_fold_histogram':dict(collections.Counter(counts[k] for k in initial)),'frozen_nested_reported_taxa':183,'frozen_nested_reported_cells':832,'frozen_buffer_reported_taxa':193,'later_review_buffer_reported_taxa_unverified':133,'note':'Equal counts do not establish key identity with fitted models.'}
+          print(json.dumps(summary,indent=2))
+          (out/'summary.json').write_text(json.dumps(summary,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eligibility-key-reconciliation
+          path: audit/
+          if-no-files-found: error
