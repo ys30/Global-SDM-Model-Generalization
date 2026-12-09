@@ -1,0 +1,17 @@
+# GEB v3.7 — specification × regularization interaction evidence
+
+Source: successful [run 48388293348](https://github.com/ys30/Global-SDM-Model-Generalization/actions/runs/48388293348), frozen PA artifact run 46214801713. 198 regional taxon units, 876 matched cells, six regions, 14 survey groups, 70 test blocks. Region-balanced means, 10,000 shared paired draws per design (seed 20261209). Fixed ridge lambda=.01. L and Q denote unpenalized linear and additive quadratic specifications; RL and RQ denote their ridge counterparts.
+
+| Contrast | Estimate | Taxon descriptive 95% interval | Taxon Holm p | Block descriptive 95% interval | Block Holm p | Region deletion range | Block deletion range |
+|---|---:|---|---:|---|---:|---|---|
+| Q-L | -.03128846 | [-.05198292,-.01291790] | .00799920 | [-.04153646,-.01512074] | .00149985 | [-.03528852,-.02294595] | [-.03596815,-.02839705] |
+| RQ-RL | -.00606033 | [-.01981597,.00601738] | .36316368 | [-.01895119,.00517459] | .33346665 | [-.00883104,.00141000] | [-.01145283,-.00206750] |
+| RL-L | .01422642 | [.00186172,.02721088] | .05199480 | [.00620976,.02600069] | .01899810 | [.00619335,.01741624] | [.01183384,.01648167] |
+| RQ-Q | .03945455 | [.02478614,.05533800] | .00049995 | [.02732662,.04810025] | .00049995 | [.02996572,.04378631] | [.03446847,.04222959] |
+| (RQ-RL)-(Q-L) | .02522813 | [.00867540,.04405802] | .01739826 | [.01080695,.03342838] | .00049995 | [.02377237,.02651939] | [.02119681,.02844199] |
+
+Three of five contrasts passed exploratory Holm adjustment in both designs: Q-L, RQ-Q, and interaction. RL-L passed only in block resampling; RQ-RL passed neither. The interaction identity (RQ-RL)-(Q-L)=(RQ-Q)-(RL-L) was checked for every cell. All single-region and single-test-block deletion point estimates for interaction remained positive. The reduction in the magnitude of the quadratic-minus-linear AUC deficit is descriptively 80.63%; this is not a percentage improvement in AUC and not a causal attribution.
+
+Suggested Results: Across the matched PA population, adding quadratic terms was associated with a mean AUC difference of -0.03129 without regularization and -0.00606 under the tested ridge penalty. The paired interaction contrast was +0.02523 (taxon descriptive 95% interval 0.00868–0.04406; shared-test-block interval 0.01081–0.03343), retaining exploratory Holm-adjusted support under both resampling designs (approximate adjusted p=.0174 and .0005). Its point estimate remained positive after deleting each region or each survey-group test block in turn. These results support a specification-dependent regularization response in this benchmark rather than a universal benefit of model complexity or regularization.
+
+Limitations: five post hoc contrasts corrected separately within each resampling design; two overlap the seven-contrast core family. No study-wide familywise error guarantee. Centered-bootstrap probabilities are approximate and percentile intervals are unadjusted. Conditional fitted-model scores, fixed regions, shared sites and overlapping training sets not fully accounted for. Block bootstrap can alter taxon coverage. Minimum raw Monte Carlo p=1/10001. Deletion ranges are descriptive rather than confidence intervals. No causal identification, equivalence claim, or generalization beyond tested configurations. No manuscript update claimed. Core planned statistical analyses may now be frozen for integration, with observation identity, external solver generality and author approval limitations retained.
