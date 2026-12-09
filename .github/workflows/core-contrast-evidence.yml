@@ -1,0 +1,98 @@
+name: GEB core contrast evidence audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/core-contrast-evidence.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+          path: pa
+      - uses: actions/download-artifact@v4
+        with:
+          name: selection-novelty
+          run-id: 46175659354
+          github-token: ${{ github.token }}
+          path: selection
+      - name: Matched taxon and shared-test-block resampling
+        run: |
+          python -m pip install numpy
+          python - <<'PY'
+          import csv,pathlib,collections,numpy as np
+          def read(root,name):
+              p=list(pathlib.Path(root).rglob(name));assert len(p)==1,p
+              with p[0].open() as h:return list(csv.DictReader(h))
+          def key(r):return tuple(r[k] for k in ('region','group','species','fold'))
+          a=read('pa','w.csv');assert len(a)==876 and len({key(r) for r in a})==876
+          sel=read('selection','fold_predictions.csv')
+          d={}
+          for r in sel:
+              if r['version'] not in ['M1_size','M6_combined']:continue
+              k=(key(r),r['version']);assert k not in d
+              d[k]=float(r['gain_ridge_l'])
+          assert len(d)==1752
+          labels=['ridge_vs_linear','quadratic_vs_linear','xgb_vs_ridge_auc','xgb_vs_ridge_ap','xgb_vs_ridge_brier','M1_size','M6_combined']
+          keys=[key(r) for r in a]
+          Y=np.array([[float(r['auc.ridge_linear'])-float(r['auc.linear']),float(r['auc.quadratic'])-float(r['auc.linear']),float(r['auc.xgb_shallow'])-float(r['auc.ridge_linear']),float(r['ap.xgb_shallow'])-float(r['ap.ridge_linear']),float(r['brier.xgb_shallow'])-float(r['brier.ridge_linear']),d[key(r),'M1_size'],d[key(r),'M6_combined']] for r in a])
+          assert np.isfinite(Y).all()
+          taxa=sorted({k[:3] for k in keys});assert len(taxa)==198
+          regions=sorted({k[0] for k in keys});assert len(regions)==6
+          ti=np.array([taxa.index(k[:3]) for k in keys]);tr=np.array([regions.index(t[0]) for t in taxa])
+          blocks=sorted({(k[0],k[1],k[3]) for k in keys});assert len(blocks)==70
+          bi=np.array([blocks.index((k[0],k[1],k[3])) for k in keys])
+          strata=collections.defaultdict(list)
+          for i,b in enumerate(blocks):strata[b[:2]].append(i)
+          def taxmeans(w):
+              den=np.bincount(ti,weights=w,minlength=len(taxa))
+              num=np.stack([np.bincount(ti,weights=w*Y[:,j],minlength=len(taxa)) for j in range(Y.shape[1])],axis=1)
+              keep=den>0
+              z=np.zeros_like(num);z[keep]=num[keep]/den[keep,None]
+              return z,keep
+          def estimate(w):
+              z,k=taxmeans(w)
+              return np.mean([z[k&(tr==i)].mean(axis=0) for i in range(6)],axis=0)
+          base=estimate(np.ones(len(a)))
+          z,k=taxmeans(np.ones(len(a)))
+          rng=np.random.default_rng(20261209);B=10000
+          tb=np.zeros((B,len(labels)))
+          for i in range(6):
+              q=z[tr==i];n=len(q)
+              tb+=q[rng.integers(n,size=(B,n))].mean(axis=1)/6
+          bb=[]
+          for b in range(B):
+              w=np.zeros(len(blocks))
+              for ids in strata.values():
+                  draw=rng.choice(ids,len(ids),replace=True);w+=np.bincount(draw,minlength=len(blocks))
+              bb.append(estimate(w[bi]))
+          bb=np.array(bb)
+          assert np.isfinite(bb).all()
+          def holm(p):
+              order=np.argsort(p);out=np.zeros(len(p));mx=0
+              for j,i in enumerate(order):
+                  mx=max(mx,min(1,(len(p)-j)*p[i]));out[i]=mx
+              return out
+          out=pathlib.Path('audit');out.mkdir()
+          with (out/'core_evidence.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['resampling','contrast','estimate','lower95','upper95','approx_p','holm_7','interval_excludes_zero'])
+              for method,bs in [('taxon',tb),('test_block',bb)]:
+                  lo,hi=np.quantile(bs,[.025,.975],axis=0)
+                  p=(1+(np.abs(bs-base)>=np.abs(base)).sum(axis=0))/(B+1)
+                  adj=holm(p)
+                  for j,l in enumerate(labels):w.writerow([method,l,base[j],lo[j],hi[j],p[j],adj[j],lo[j]>0 or hi[j]<0])
+          print((out/'core_evidence.csv').read_text())
+          (out/'README.txt').write_text('Seven previously reported contrasts, post hoc family; Holm separately within each resampling design. Null-centered bootstrap probabilities approximate, not confirmatory. Shared test-block resampling may change taxon coverage; neither design accounts fully for overlapping training sets or shared sites across survey groups. Fixed ridge comparator selected post hoc. No tuned-XGB comparison claimed.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-contrast-evidence
+          path: audit/
+          if-no-files-found: error
