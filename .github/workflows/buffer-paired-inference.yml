@@ -1,0 +1,104 @@
+name: GEB buffer paired inference
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/buffer-paired-inference.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-reproduction-complete
+          run-id: 47469779645
+          github-token: ${{ github.token }}
+          path: archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-common-support-audit
+          run-id: 48383988332
+          github-token: ${{ github.token }}
+          path: support
+      - name: Paired stratified taxon bootstrap and exploratory Holm adjustment
+        run: |
+          python - <<'PY'
+          import csv,pathlib,collections,statistics,random,math,json
+          def read(p):
+              with p.open() as h:return list(csv.DictReader(h))
+          def key(r):return tuple(r[k] for k in ('region','group','species','fold'))
+          regions=['AWT','CAN','NSW','NZ','SA','SWI']
+          common={key(r) for r in read(next(pathlib.Path('support').rglob('common_cells.csv')))}
+          assert len(common)==426 and len({k[:3] for k in common})==133
+          a={}
+          for d in [50,200]:
+              for r in regions:
+                  pp=[p for p in pathlib.Path('archive').rglob(f'revision-buffer-{d}-{r}') if (p/'matched.csv').is_file()]
+                  assert len(pp)==1,pp
+                  for x in read(pp[0]/'matched.csv'):
+                      k=key(x)
+                      if k not in common:continue
+                      kk=(d,k,x['model'])
+                      assert kk not in a
+                      a[kk]=x
+          pairs=[('ridge_linear','linear'),('ridge_quadratic','quadratic'),('quadratic','linear'),('xgb_shallow','linear')]
+          components=['delta_size','delta_spatial','delta_total']
+          labels=[(m1,m2,c) for m1,m2 in pairs for c in components]
+          vals=collections.defaultdict(list)
+          for k in sorted(common):
+              v=[]
+              for m1,m2,c in labels:
+                  v.append((float(a[200,k,m1][c])-float(a[200,k,m2][c]))-(float(a[50,k,m1][c])-float(a[50,k,m2][c])))
+              vals[k[:3]].append(v)
+          by={r:[] for r in regions}
+          for t,vs in sorted(vals.items()):
+              by[t[0]].append([statistics.mean(x) for x in zip(*vs)])
+          assert sum(map(len,by.values()))==133 and all(by.values())
+          nboot=10000
+          rng=random.Random(20261209)
+          # Shared taxon draws across all 12 contrasts and omission scenarios.
+          rm={r:[statistics.mean(x) for x in zip(*by[r])] for r in regions}
+          boot={r:[] for r in regions}
+          for r in regions:
+              z=by[r];n=len(z)
+              for b in range(nboot):
+                  draw=[z[rng.randrange(n)] for _ in range(n)]
+                  boot[r].append([sum(x)/n for x in zip(*draw)])
+          def quant(x,p):
+              v=sorted(x);i=(len(v)-1)*p;j=int(i);return v[j]+(i-j)*(v[min(j+1,len(v)-1)]-v[j])
+          def holm(ps):
+              order=sorted(range(len(ps)),key=lambda i:ps[i]);adj=[0.]*len(ps);mx=0.
+              for j,i in enumerate(order):
+                  mx=max(mx,min(1.,(len(ps)-j)*ps[i]));adj[i]=mx
+              return adj
+          scenarios=[('all',[])]+[('omit_'+r,[r]) for r in regions]+[('omit_NZ_CAN',['NZ','CAN'])]
+          out=pathlib.Path('audit');out.mkdir()
+          fields=['scenario','model_a','model_b','component','n_taxa','n_regions','estimate','lower95','upper95','centered_bootstrap_p_approx','holm_12_within_scenario','interval_excludes_zero']
+          result=[]
+          for name,omit in scenarios:
+              rr=[r for r in regions if r not in omit]
+              tmp=[]
+              for j,label in enumerate(labels):
+                  est=statistics.mean(rm[r][j] for r in rr)
+                  bs=[sum(boot[r][b][j] for r in rr)/len(rr) for b in range(nboot)]
+                  lo,hi=quant(bs,.025),quant(bs,.975)
+                  # Null-centered bootstrap tail probability; approximate and exploratory.
+                  p=(1+sum(abs(x-est)>=abs(est) for x in bs))/(nboot+1)
+                  tmp.append((label,est,lo,hi,p))
+              adj=holm([x[-1] for x in tmp])
+              for (label,est,lo,hi,p),q in zip(tmp,adj):
+                  result.append([name,*label,sum(len(by[r]) for r in rr),len(rr),est,lo,hi,p,q,lo>0 or hi<0])
+          with (out/'paired_inference.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(fields);w.writerows(result)
+          with (out/'summary.json').open('w') as h:
+              json.dump({'cells':len(common),'taxa':len(vals),'bootstrap_replicates':nboot,'seed':20261209,'family':'12 cross-distance contrasts; Holm within each scenario, not across scenarios','limitations':'Post hoc conditional taxon bootstrap; approximate null-centered p values; shared sites and overlapping training sets unaccounted for; proxy support, not observation identity. Omission scenarios descriptive sensitivity.'},h,indent=2)
+          print((out/'paired_inference.csv').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buffer-paired-inference
+          path: audit/
+          if-no-files-found: error
