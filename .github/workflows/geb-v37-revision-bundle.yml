@@ -1,0 +1,85 @@
+name: GEB v3.7 verified revision bundle
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/geb-v37-revision-bundle.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: geb-v37-figures-tables-candidate
+          run-id: 48393312685
+          github-token: ${{ github.token }}
+          path: bundle/figures_tables
+      - uses: actions/download-artifact@v4
+        with:
+          name: geb-v37-population-accounting
+          run-id: 48393991519
+          github-token: ${{ github.token }}
+          path: bundle/population
+      - uses: actions/download-artifact@v4
+        with:
+          name: geb-v37-canonical-buffer
+          run-id: 48395155227
+          github-token: ${{ github.token }}
+          path: bundle/canonical_buffer
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver-mechanism-audit
+          run-id: 48380580409
+          github-token: ${{ github.token }}
+          path: bundle/evidence/solver_mechanism
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver-prevalence-audit
+          run-id: 48365908650
+          github-token: ${{ github.token }}
+          path: bundle/evidence/solver_prevalence
+      - name: Assemble and validate revision materials
+        run: |
+          python - <<'PY'
+          import pathlib,shutil,csv,hashlib,json
+          b=pathlib.Path('bundle')
+          for d in ['manuscript','reports','workflows']:(b/d).mkdir(exist_ok=True)
+          shutil.copy2('manuscript/geb_v3_7_revision_insertions.md',b/'manuscript')
+          for p in pathlib.Path('docs').glob('geb_v3_7_*.md'):shutil.copy2(p,b/'reports')
+          assert (b/'reports/geb_v3_7_reviewer_response_draft.md').exists()
+          assert len(list((b/'reports').glob('*.md')))>=10
+          for name in ['buffer-paired-inference','core-contrast-evidence','tuned-xgb-direct','specification-interaction-evidence','geb-v37-figures-tables','geb-v37-population-accounting','geb-v37-canonical-buffer','solver-mechanism-audit','solver-prevalence-audit','geb-v37-revision-bundle']:
+              shutil.copy2(pathlib.Path('.github/workflows')/(name+'.yml'),b/'workflows')
+          def read(p):
+              with p.open() as f:return list(csv.DictReader(f))
+          assert len(read(b/'canonical_buffer/canonical_distance_intervals.csv'))==72
+          assert len(read(b/'canonical_buffer/canonical_cross_distance.csv'))==96
+          assert (b/'canonical_buffer/canonical_cross_distance.csv').read_bytes()==(b/'figures_tables/Table_buffer_cross_distance.csv').read_bytes() or read(b/'canonical_buffer/canonical_cross_distance.csv')==read(b/'figures_tables/Table_buffer_cross_distance.csv')
+          assert len(read(b/'figures_tables/Table_core_evidence.csv'))==12
+          assert len(read(b/'figures_tables/Table_nested_direct.csv'))==3
+          for p in [b/'figures_tables/Figure4_cross_distance_candidate.pdf',b/'population/FigureS_population_flow_candidate.pdf']:
+              assert p.read_bytes().startswith(b'%PDF-')
+          for p in [b/'figures_tables/Figure4_cross_distance_candidate.png',b/'population/FigureS_population_flow_candidate.png']:
+              assert p.read_bytes().startswith(bytes.fromhex('89504e470d0a1a0a'))
+          (b/'README.md').write_text("""# GEB v3.7 verified revision materials
+          This is a revision bundle, NOT a complete submission. The exact v3.6 submission source is unavailable. No replacement of the original manuscript or SI is claimed.
+          Contents: manuscript insertion draft; point-by-point simulated review response; verified analytical reports; candidate figure PDFs/PNGs; evidence tables; canonical buffer registry; solver diagnostic artifacts; analysis workflows.
+          Source runs: figures 48393312685; population 48393991519; canonical buffer 48395155227; solver mechanism 48380580409; solver prevalence 48365908650.
+          Remaining gates: integrate into exact v3.6 source; visually inspect figures; reconcile original SI numbering and BSS formula; verify survey years and ODMAP fields; address outstanding review items or narrow claims; check references; author approval and persistent reviewer-access archive.
+          All statistical tests remain exploratory and conditional on tested designs. SHA256SUMS records bundle integrity, not scientific validation.
+          """)
+          files=sorted(p for p in b.rglob('*') if p.is_file())
+          (b/'SHA256SUMS').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+str(p.relative_to(b))+'\n' for p in files))
+          print('Validated bundle files:',len(files),'bytes:',sum(p.stat().st_size for p in files))
+          PY
+          cd bundle
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEB-v3.7-verified-revision-materials
+          path: bundle/
+          if-no-files-found: error
