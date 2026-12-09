@@ -1,0 +1,86 @@
+name: GEB specification interaction evidence
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/specification-interaction-evidence.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pa-final
+          run-id: 46214801713
+          github-token: ${{ github.token }}
+          path: pa
+      - name: Paired factorial contrasts with dual resampling
+        run: |
+          python -m pip install numpy
+          python - <<'PY'
+          import csv,pathlib,collections,numpy as np
+          p=list(pathlib.Path('pa').rglob('w.csv'));assert len(p)==1
+          with p[0].open() as h:a=list(csv.DictReader(h))
+          keys=[tuple(r[f] for f in ['region','group','species','fold']) for r in a]
+          assert len(keys)==len(set(keys))==876
+          L,Q,RL,RQ=np.array([[float(r['auc.'+m]) for m in ['linear','quadratic','ridge_linear','ridge_quadratic']] for r in a]).T
+          labels=['quadratic_vs_linear','penalized_quadratic','ridge_vs_linear','ridge_quadratic_gain','interaction']
+          Y=np.column_stack([Q-L,RQ-RL,RL-L,RQ-Q,(RQ-RL)-(Q-L)])
+          assert np.isfinite(Y).all()
+          assert np.allclose(Y[:,4],Y[:,3]-Y[:,2],atol=1e-12)
+          taxa=sorted({k[:3] for k in keys});assert len(taxa)==198
+          regions=sorted({k[0] for k in keys});assert len(regions)==6
+          ti=np.array([taxa.index(k[:3]) for k in keys]);tr=np.array([regions.index(t[0]) for t in taxa])
+          blocks=sorted({(k[0],k[1],k[3]) for k in keys});assert len(blocks)==70
+          bi=np.array([blocks.index((k[0],k[1],k[3])) for k in keys])
+          strata=collections.defaultdict(list)
+          for i,b in enumerate(blocks):strata[b[:2]].append(i)
+          assert len(strata)==14
+          def taxmeans(w):
+              den=np.bincount(ti,weights=w,minlength=len(taxa))
+              num=np.stack([np.bincount(ti,weights=w*Y[:,j],minlength=len(taxa)) for j in range(5)],axis=1)
+              keep=den>0;z=np.zeros_like(num);z[keep]=num[keep]/den[keep,None]
+              return z,keep
+          def estimate(w):
+              z,k=taxmeans(w)
+              return np.mean([z[k&(tr==i)].mean(axis=0) for i in range(6)],axis=0)
+          z,k=taxmeans(np.ones(len(a)))
+          rr=np.array([z[tr==i].mean(axis=0) for i in range(6)])
+          base=rr.mean(axis=0)
+          rng=np.random.default_rng(20261209);B=10000
+          tb=np.zeros((B,5))
+          for i in range(6):
+              q=z[tr==i];n=len(q);tb+=q[rng.integers(n,size=(B,n))].mean(axis=1)/6
+          bb=[]
+          for b in range(B):
+              w=np.zeros(len(blocks))
+              for ids in strata.values():
+                  draw=rng.choice(ids,len(ids),replace=True);w+=np.bincount(draw,minlength=len(blocks))
+              bb.append(estimate(w[bi]))
+          bb=np.array(bb);assert np.isfinite(bb).all()
+          loo=np.array([np.delete(rr,i,axis=0).mean(axis=0) for i in range(6)])
+          delete=np.array([estimate((bi!=i).astype(float)) for i in range(len(blocks))])
+          def holm(p):
+              out=np.zeros(len(p));mx=0
+              for j,i in enumerate(np.argsort(p)):
+                  mx=max(mx,min(1,(len(p)-j)*p[i]));out[i]=mx
+              return out
+          out=pathlib.Path('audit');out.mkdir()
+          with (out/'contrasts.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['resampling','contrast','estimate','lower95','upper95','approx_p','holm_5','region_delete_min','region_delete_max','block_delete_min','block_delete_max'])
+              for method,bs in [('taxon',tb),('test_block',bb)]:
+                  lo,hi=np.quantile(bs,[.025,.975],axis=0)
+                  p=(1+(np.abs(bs-base)>=np.abs(base)).sum(axis=0))/(B+1)
+                  adj=holm(p)
+                  for j,l in enumerate(labels):w.writerow([method,l,base[j],lo[j],hi[j],p[j],adj[j],loo[:,j].min(),loo[:,j].max(),delete[:,j].min(),delete[:,j].max()])
+          print((out/'contrasts.csv').read_text())
+          (out/'README.txt').write_text('Post hoc family of five factorial contrasts, includes two contrasts overlapping core seven family; no study-wide multiplicity guarantee. Interaction is a difference of paired differences, not a causal effect. Conditional bootstrap probabilities approximate; intervals unadjusted; overlapping training sets and shared sites not fully modeled. No refitting.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: specification-interaction-evidence
+          path: audit/
+          if-no-files-found: error
