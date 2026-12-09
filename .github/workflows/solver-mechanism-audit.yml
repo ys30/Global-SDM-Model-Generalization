@@ -1,0 +1,74 @@
+name: GEB targeted solver mechanism audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/solver-mechanism-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: solver-prevalence-audit
+          run-id: 48365908650
+          github-token: ${{ github.token }}
+          path: input
+      - name: Compare targeted alternatives on identical cell-spec keys
+        run: |
+          python - <<'PY'
+          import csv, pathlib, collections, math, statistics, json
+          files=list(pathlib.Path('input').rglob('merged_metrics.csv'))
+          assert len(files)==1
+          rows=list(csv.DictReader(files[0].open()))
+          key=lambda r:tuple(r[k] for k in ('region','group','species','fold','spec'))
+          idx={(key(r),r['method']):r for r in rows}
+          assert len(idx)==len(rows)==5616
+          base=['single_default','single_tight','path_100']
+          alt=['explicit_standardization','two_point','extended_budget']
+          keys={key(r) for r in rows if r['method'] in alt}
+          assert len(keys)==112
+          assert all((k,m) in idx for k in keys for m in base+alt)
+          def n(r,k):
+              try:return float(r[k])
+              except (ValueError,TypeError,KeyError):return math.nan
+          def good(r):return r['success'].upper()=='TRUE'
+          def ref(r):return n(r,'reference_code')==0 and n(r,'reference_gradient')<=1e-5
+          def err(r):return abs(n(r,'auc')-n(r,'ref_auc'))
+          def accurate(r):return good(r) and ref(r) and math.isfinite(err(r)) and err(r)<=.01 and n(r,'link_rmse')<=.1
+          out=pathlib.Path('audit');out.mkdir()
+          fields=['spec','method','attempts','failed','successful_but_inaccurate','accurate','unusable_reference','max_abs_auc_error_success','median_npasses_failed','median_npasses_success_inaccurate','jerr_failed_counts','jerr_success_inaccurate_counts']
+          with (out/'targeted_methods.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(fields)
+              for spec in ['ALL','linear','quadratic']:
+                  for m in base+alt:
+                      rs=[idx[k,m] for k in sorted(keys) if spec=='ALL' or k[-1]==spec]
+                      fail=[r for r in rs if not good(r)]
+                      bad=[r for r in rs if good(r) and ref(r) and not accurate(r)]
+                      def med(rr):
+                          v=[n(r,'npasses') for r in rr if math.isfinite(n(r,'npasses'))]
+                          return statistics.median(v) if v else ''
+                      e=[err(r) for r in rs if good(r) and ref(r) and math.isfinite(err(r))]
+                      w.writerow([spec,m,len(rs),len(fail),len(bad),sum(accurate(r) for r in rs),sum(not ref(r) for r in rs),max(e) if e else '',med(fail),med(bad),json.dumps(collections.Counter(r['jerr'] for r in fail)),json.dumps(collections.Counter(r['jerr'] for r in bad))])
+          with (out/'paired_recovery.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['baseline','alternative','baseline_problem_cases','recovered','not_recovered','baseline_accurate_cases','new_problem_cases'])
+              for b in base[:2]:
+                  problem=[k for k in keys if ref(idx[k,b]) and not accurate(idx[k,b])]
+                  clean=[k for k in keys if accurate(idx[k,b])]
+                  for m in ['path_100']+alt:
+                      rec=sum(accurate(idx[k,m]) for k in problem)
+                      w.writerow([b,m,len(problem),rec,len(problem)-rec,len(clean),sum(not accurate(idx[k,m]) for k in clean)])
+          allkeys={key(r) for r in rows if r['method']=='single_default'}
+          f=[{k for k in allkeys if not good(idx[k,m])} for m in base[:2]]
+          summary={'targeted_keys':len(keys),'targeted_taxa':len({k[:3] for k in keys}),'full_cohort_default_failures':len(f[0]),'full_cohort_tight_failures':len(f[1]),'failure_key_intersection':len(f[0]&f[1]),'failure_key_symmetric_difference':len(f[0]^f[1]),'accuracy_gate':'success, BFGS code 0 and gradient <=1e-5, absolute AUC error <=0.01, link RMSE <=0.1','interpretation':'selected diagnostic cases; no population failure-rate inference or proven internal solver mechanism'}
+          (out/'summary.json').write_text(json.dumps(summary,indent=2))
+          for p in sorted(out.iterdir()):print(p.name);print(p.read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: solver-mechanism-audit
+          path: audit/
+          if-no-files-found: error
