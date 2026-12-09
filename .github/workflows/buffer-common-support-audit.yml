@@ -1,0 +1,104 @@
+name: GEB buffer common support audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/buffer-common-support-audit.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-reproduction-complete
+          run-id: 47469779645
+          github-token: ${{ github.token }}
+          path: archive
+      - name: Reconstruct matched cell keys and regional sensitivity
+        run: |
+          python - <<'PY'
+          import pathlib,csv,collections,math,statistics,json
+          root=pathlib.Path('archive')
+          regions=['AWT','CAN','NSW','NZ','SA','SWI']
+          distances=[50,100,200]
+          models={'linear','quadratic','xgb_shallow','ridge_linear','ridge_quadratic'}
+          def read(p):
+              with p.open() as h:return list(csv.DictReader(h))
+          def key(r):return tuple(r[k] for k in ('region','group','species','fold','model'))
+          def getdir(d,r):
+              name=f'buffer-recovery-{r}' if d==100 else f'revision-buffer-{d}-{r}'
+              p=[p for p in root.rglob(name) if (p/'matched.csv').is_file()]
+              assert len(p)==1,(name,p)
+              return p[0]
+          a={}
+          for d in distances:
+              for r in regions:
+                  p=getdir(d,r)
+                  fs=[x for x in read(p/'glm_fold_metrics.csv') if x['arm']=='full' and float(x['replicate'])==1]
+                  f={key(x):x for x in fs}
+                  assert len(f)==len(fs)
+                  for x in read(p/'matched.csv'):
+                      k=key(x); assert (d,k) not in a and k in f and k[0]==r
+                      z=f[k]
+                      assert abs(float(z['auc'])-float(x['auc.full_1']))<1e-10
+                      assert abs(float(x['delta_size'])+float(x['delta_spatial'])-float(x['delta_total']))<1e-10
+                      a[d,k]=(x,z)
+          cells={d:{k[:4] for dd,k in a if dd==d} for d in distances}
+          for d in distances:
+              for c in cells[d]:assert {k[-1] for dd,k in a if dd==d and k[:4]==c}==models
+          shared=set.intersection(*cells.values())
+          common=set(); rejected=[]
+          for c in sorted(shared):
+              reasons=set()
+              for m in models:
+                  k=c+(m,);zz=[a[d,k][1] for d in distances]
+                  for field in ['n_test','test_presence','n_train','train_presence']:
+                      if len({float(z[field]) for z in zz})!=1:reasons.add(field)
+                  v=[float(z['auc']) for z in zz]
+                  if max(v)-min(v)>=1e-8:reasons.add('full_auc')
+              if reasons:rejected.append([*c,';'.join(sorted(reasons))])
+              else:common.add(c)
+          assert len(shared)==489 and len(common)==426 and len(rejected)==63
+          out=pathlib.Path('audit');out.mkdir()
+          def write(name,header,rows):
+              with (out/name).open('w',newline='') as h:
+                  w=csv.writer(h);w.writerow(header);w.writerows(rows)
+          write('common_cells.csv',['region','group','species','fold'],sorted(common))
+          write('rejected_cells.csv',['region','group','species','fold','reasons'],rejected)
+          flow=[]
+          for scope,cc in [('shared_keys',shared),('common_proxy',common)]+[(str(d),cells[d]) for d in distances]:
+              for r in ['ALL']+regions:
+                  q={c for c in cc if r=='ALL' or c[0]==r}
+                  flow.append([scope,r,len(q),len({c[:3] for c in q})])
+          write('flow.csv',['scope','region','cells','taxa'],flow)
+          pairs=[('ridge_linear','linear'),('ridge_quadratic','quadratic'),('quadratic','linear'),('xgb_shallow','linear')]
+          contrasts=[]
+          for m1,m2 in pairs:
+              for metric in ['delta_size','delta_spatial','delta_total']:
+                  vals=collections.defaultdict(list)
+                  for c in common:
+                      dd={}
+                      for d in distances:
+                          dd[d]=float(a[d,c+(m1,)][0][metric])-float(a[d,c+(m2,)][0][metric])
+                      for d in distances:vals[c[:3],str(d)].append(dd[d])
+                      vals[c[:3],'200_minus_50'].append(dd[200]-dd[50])
+                  for d in ['50','100','200','200_minus_50']:
+                      rr={r:[statistics.mean(v) for (t,di),v in vals.items() if di==d and t[0]==r] for r in regions}
+                      assert all(rr.values())
+                      means={r:statistics.mean(v) for r,v in rr.items()}
+                      for omit in ['none']+regions:
+                          contrasts.append([m1,m2,metric,d,omit,statistics.mean(v for r,v in means.items() if r!=omit)])
+                      for r,v in means.items():contrasts.append([m1,m2,metric,d,'region_'+r,v])
+          write('regional_sensitivity.csv',['model_a','model_b','component','distance_or_contrast','excluded_or_region','mean'],contrasts)
+          print((out/'flow.csv').read_text())
+          print('rejection reasons',dict(collections.Counter(x[-1] for x in rejected)))
+          print('All counts are key-level/proxy support, not observation identity.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buffer-common-support-audit
+          path: audit/
+          if-no-files-found: error
