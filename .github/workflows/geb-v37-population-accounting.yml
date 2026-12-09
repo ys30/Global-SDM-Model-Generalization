@@ -1,0 +1,65 @@
+name: GEB v3.7 population accounting
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/geb-v37-population-accounting.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-common-support-audit
+          run-id: 48383988332
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Render population flow and regional attrition
+        run: |
+          python -m pip install matplotlib
+          python - <<'PY'
+          import pathlib,csv
+          import matplotlib
+          matplotlib.use('Agg')
+          import matplotlib.pyplot as plt
+          p=list(pathlib.Path('inputs').rglob('flow.csv'));assert len(p)==1
+          with p[0].open() as h:rows=list(csv.DictReader(h))
+          d={(r['scope'],r['region']):(int(r['cells']),int(r['taxa'])) for r in rows}
+          assert d['common_proxy','ALL']==(426,133)
+          assert d['shared_keys','ALL']==(489,153)
+          out=pathlib.Path('output');out.mkdir()
+          fig,axes=plt.subplots(1,3,figsize=(12,4.6))
+          def panel(ax,title,nodes):
+              ax.set(xlim=(0,1),ylim=(0,1));ax.axis('off');ax.set_title(title,loc='left',fontweight='bold',fontsize=11)
+              yy=[.85-i*.215 for i in range(len(nodes))]
+              for i,(y,label) in enumerate(zip(yy,nodes)):
+                  ax.text(.5,y,label,ha='center',va='center',fontsize=9,bbox=dict(boxstyle='round,pad=.65',facecolor='#F0F4F7',edgecolor='#41657C'))
+                  if i:ax.annotate('',xy=(.5,y+.065),xytext=(.5,yy[i-1]-.065),arrowprops=dict(arrowstyle='->',color='.4'))
+          panel(axes[0],'A  Primary PA',['226 candidate taxa','205 initially eligible taxa\n1,025 candidate cells','880 eligible cells','198 retained taxa\n876 matched cells'])
+          panel(axes[1],'B  Nested tuning',['226 candidate taxa','205 initially eligible taxa\n1,025 candidate outer cells','832 reconstructed eligible cells\n183 retained taxa'])
+          panel(axes[2],'C  Buffer comparison',['50 km: 194 taxa / 837 cells\n100 km: 193 / 760\n200 km: 157 / 507','Intersection: 153 taxa\n489 shared cells','Common-support proxy\n133 taxa / 426 cells'])
+          fig.text(.5,.045,'Separate analysis populations; arrows represent accounting within a design, not nesting across designs.',ha='center',fontsize=9)
+          fig.subplots_adjust(left=.03,right=.97,bottom=.12,top=.87,wspace=.24)
+          fig.savefig(out/'FigureS_population_flow_candidate.pdf',bbox_inches='tight')
+          fig.savefig(out/'FigureS_population_flow_candidate.png',dpi=600,bbox_inches='tight')
+          plt.close(fig)
+          with (out/'Table_population_accounting.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['design','stage','taxa','cells','qualification'])
+              w.writerows([['PA','candidate',226,'','candidate taxa'],['PA','initial eligibility',205,1025,'candidate cells'],['PA','eligible cells','',880,'before final matched fits'],['PA','matched',198,876,'complete matched results'],['nested','candidate',226,'','candidate taxa'],['nested','initial eligibility',205,1025,'candidate outer cells'],['nested','reconstructed eligible',183,832,'counts agree with historical complete cases; historical key identity not established']])
+              for s in ['50','100','200','shared_keys','common_proxy']:
+                  c,t=d[s,'ALL'];w.writerow(['buffer',s,t,c,'result keys; common proxy does not establish observation identity'])
+          with (out/'Table_buffer_regional_attrition.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['region','shared_cells','retained_cells','excluded_cells','shared_taxa','retained_taxa'])
+              for r in ['AWT','CAN','NSW','NZ','SA','SWI','ALL']:
+                  c,t=d['shared_keys',r];a,b=d['common_proxy',r];w.writerow([r,c,a,c-a,t,b])
+          (out/'caption.txt').write_text('Analysis population accounting for separately constructed PA, nested and buffer designs. Blank counts are not established at that stage. The nested reconstruction agrees in aggregate with historical fitted counts, not necessarily exact historical keys. Buffer support is a full-arm count/AUC proxy, not observation identity. PA and nested counts come from verified historical audits; buffer counts are read from run 48383988332. Figure numbering provisional.')
+          print('Generated:',[(p.name,p.stat().st_size) for p in sorted(out.iterdir())])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geb-v37-population-accounting
+          path: output/
+          if-no-files-found: error
