@@ -1,0 +1,92 @@
+name: GEB tuned XGB direct comparison
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tuned-xgb-direct.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nested-path-*
+          run-id: 45892168718
+          github-token: ${{ github.token }}
+          path: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: nested-can-recovery-CAN
+          run-id: 45907283070
+          github-token: ${{ github.token }}
+          path: can
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nested-nz-shard-*
+          run-id: 46109574029
+          github-token: ${{ github.token }}
+          path: nz
+      - name: Direct comparison on matched nested outer folds
+        run: |
+          python -m pip install numpy
+          python - <<'PY'
+          import csv,pathlib,collections,numpy as np
+          paths=[pathlib.Path('main')/('nested-path-'+r)/'outer_metrics.csv' for r in ['AWT','NSW','SA','SWI']]+[pathlib.Path('can/outer_metrics.csv')]+[pathlib.Path('nz')/('nested-nz-shard-'+str(i))/'outer_metrics.csv' for i in range(1,9)]
+          models=['ridge_l_fixed','ridge_l_tuned','ridge_q_fixed','ridge_q_tuned','xgb_fixed','xgb_tuned']
+          cells=collections.defaultdict(dict)
+          for p in paths:
+              with p.open() as h:
+                  for r in csv.DictReader(h):
+                      k=tuple(r[f] for f in ['region','group','species','fold'])
+                      m=r['model'];assert m not in cells[k]
+                      cells[k][m]=r
+          def val(r):
+              try:return float(r['auc'])
+              except (ValueError,TypeError):return float('nan')
+          good={k:v for k,v in cells.items() if all(m in v and np.isfinite(val(v[m])) for m in models)}
+          assert len(good)==832,len(good)
+          pairs=[('xgb_tuned','ridge_l_tuned'),('xgb_tuned','ridge_l_fixed'),('xgb_tuned','ridge_q_tuned')]
+          regions=['AWT','CAN','NSW','NZ','SA','SWI']
+          taxa=collections.defaultdict(list)
+          for k,v in sorted(good.items()):
+              for f in ['n_train','n_test']:assert len({float(v[m][f]) for m in models})==1,(k,f)
+              taxa[k[:3]].append([val(v[m]) for m in models])
+          assert len(taxa)==183
+          by={r:np.array([np.mean(v,axis=0) for t,v in sorted(taxa.items()) if t[0]==r]) for r in regions}
+          means=np.array([v.mean(axis=0) for v in by.values()])
+          base=means.mean(axis=0)
+          rng=np.random.default_rng(20261209);B=10000
+          boot=np.zeros((B,len(models)))
+          for v in by.values():
+              n=len(v);boot+=v[rng.integers(n,size=(B,n))].mean(axis=1)/6
+          out=pathlib.Path('audit');out.mkdir()
+          rows=[]
+          for a,b in pairs:
+              i,j=models.index(a),models.index(b)
+              e=base[i]-base[j];bs=boot[:,i]-boot[:,j]
+              lo,hi=np.quantile(bs,[.025,.975])
+              p=(1+np.sum(np.abs(bs-e)>=abs(e)))/(B+1)
+              loo=[np.delete(means[:,i]-means[:,j],r).mean() for r in range(6)]
+              rows.append([a,b,base[i],base[j],e,lo,hi,p,min(loo),max(loo)])
+          adj=np.zeros(len(rows));mx=0
+          for rank,i in enumerate(sorted(range(len(rows)),key=lambda i:rows[i][7])):
+              mx=max(mx,min(1,(len(rows)-rank)*rows[i][7]));adj[i]=mx
+          with (out/'contrasts.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['model_a','model_b','auc_a','auc_b','difference','lower95','upper95','approx_p','loo_min','loo_max','holm_3'])
+              for i,row in enumerate(rows):w.writerow(row+[adj[i]])
+          with (out/'regional.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(['region','n_taxa',*models])
+              for r,v in by.items():w.writerow([r,len(v),*v.mean(axis=0)])
+          print('Complete cells:',len(good),'taxa:',len(taxa))
+          print((out/'regional.csv').read_text())
+          print((out/'contrasts.csv').read_text())
+          (out/'README.txt').write_text('Matched complete-case historical nested outer folds; training/test count agreement is not observation-level identity. AUC only; no AP/Brier claim. Post hoc three-contrast family; approximate centered-bootstrap p values, unadjusted percentile intervals; fixed regions and conditional fitted models, shared observations and training overlap not fully modeled.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuned-xgb-direct
+          path: audit/
+          if-no-files-found: error
