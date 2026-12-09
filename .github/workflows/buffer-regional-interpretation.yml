@@ -1,0 +1,52 @@
+name: GEB buffer regional interpretation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/buffer-regional-interpretation.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: buffer-common-support-audit
+          run-id: 48383988332
+          github-token: ${{ github.token }}
+          path: input
+      - name: Report cross-distance contrasts and joint regional omissions
+        run: |
+          python - <<'PY'
+          import csv,pathlib,collections,statistics
+          p=list(pathlib.Path('input').rglob('regional_sensitivity.csv'))
+          assert len(p)==1
+          rows=list(csv.DictReader(p[0].open()))
+          groups=collections.defaultdict(dict)
+          for r in rows:
+              k=tuple(r[f] for f in ['model_a','model_b','component','distance_or_contrast'])
+              label=r['excluded_or_region']
+              assert label not in groups[k]
+              groups[k][label]=float(r['mean'])
+          regions=['AWT','CAN','NSW','NZ','SA','SWI']
+          out=pathlib.Path('audit');out.mkdir()
+          header=['model_a','model_b','component','contrast','all','omit_NZ','omit_CAN','omit_NSW','omit_NZ_CAN','min_single_omission','max_single_omission','sign_reversal_single','sign_reversal_joint']+regions
+          with (out/'cross_distance_sensitivity.csv').open('w',newline='') as h:
+              w=csv.writer(h);w.writerow(header)
+              for k,g in sorted(groups.items()):
+                  if k[-1]!='200_minus_50':continue
+                  v=[g['region_'+r] for r in regions]
+                  assert abs(statistics.mean(v)-g['none'])<1e-10
+                  for r in regions:assert abs(statistics.mean(g['region_'+s] for s in regions if s!=r)-g[r])<1e-10
+                  joint=statistics.mean(g['region_'+r] for r in regions if r not in ['NZ','CAN'])
+                  low=min(g[r] for r in regions);high=max(g[r] for r in regions)
+                  w.writerow([*k,g['none'],g['NZ'],g['CAN'],g['NSW'],joint,low,high,any(g[r]*g['none']<0 for r in regions),joint*g['none']<0,*v])
+          print((out/'cross_distance_sensitivity.csv').read_text())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: buffer-regional-interpretation
+          path: audit/
+          if-no-files-found: error
