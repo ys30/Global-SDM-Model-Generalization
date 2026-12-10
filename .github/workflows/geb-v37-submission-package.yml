@@ -1,0 +1,80 @@
+name: GEB v3.7 reconstructed submission package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/geb-v37-submission-package.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: GEB-v3.7-verified-revision-materials
+          run-id: 48408348476
+          github-token: ${{ github.token }}
+          path: verified
+      - name: Prepare manuscript and supporting documents
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pandoc
+          python - <<'PY'
+          import pathlib,shutil,csv,hashlib,re
+          p=pathlib.Path('submission');p.mkdir()
+          v=pathlib.Path('verified')
+          for line in (v/'SHA256SUMS').read_text().splitlines():
+              digest,name=line.split('  ',1)
+              assert hashlib.sha256((v/name).read_bytes()).hexdigest()==digest,name
+          for name in ['figures_tables','population','canonical_buffer','evidence','reports','workflows']:
+              shutil.copytree(v/name,p/'reproduction'/name)
+          shutil.copytree('scripts',p/'reproduction'/'scripts')
+          for name in ['geb_v3_7_submission_candidate','geb_v3_7_supporting_information']:
+              shutil.copy2('manuscript/'+name+'.md',p/(name+'.md'))
+          shutil.copy2('docs/geb_v3_7_reviewer_response_draft.md',p/'Response_to_reviewers.md')
+          f=p/'Figures';f.mkdir()
+          for src,stem in [(v/'population'/'FigureS_population_flow_candidate','Figure_1_population'),(v/'figures_tables'/'Figure4_cross_distance_candidate','Figure_2_buffer')]:
+              for ext in ['.pdf','.png']:shutil.copy2(str(src)+ext,f/(stem+ext))
+          t=p/'Tables';t.mkdir()
+          mapping={'S1_population':'population/Table_population_accounting.csv','S2_core':'figures_tables/Table_core_evidence.csv','S3_cross_distance':'canonical_buffer/canonical_cross_distance.csv','S4_distance':'canonical_buffer/canonical_distance_intervals.csv','S5_reconciliation':'canonical_buffer/historical_reconciliation.csv','S6_regional_attrition':'population/Table_buffer_regional_attrition.csv','S7_nested':'figures_tables/Table_nested_direct.csv'}
+          for n,src in mapping.items():shutil.copy2(v/src,t/(n+'.csv'))
+          def rows(name):
+              with (t/name).open() as h:return list(csv.DictReader(h))
+          for n,k in [('S2_core.csv',12),('S3_cross_distance.csv',96),('S4_distance.csv',72),('S5_reconciliation.csv',72),('S7_nested.csv',3)]:assert len(rows(n))==k,n
+          (p/'Figure_captions.md').write_text('# Figure captions\n\n## Figure 1. Analysis populations\n\n'+(v/'population/caption.txt').read_text()+'\n\n## Figure 2. Cross-distance responses\n\n'+(v/'figures_tables/Figure4_caption.txt').read_text())
+          (p/'AUTHOR_CHECKLIST.md').write_text("""# Reconstructed submission candidate — author release gates
+          This is a complete-format candidate package reconstructed from the historical v0.17 source and verified revision evidence, not a lossless revision of v3.6. It is NOT cleared for submission.
+          - Confirm authors, affiliations, ORCID, contributions, funding, conflicts, AI disclosure and acknowledgements.
+          - Reconcile any missing v3.6-only content, especially historical Brier skill reference/aggregation; BSS is not claimed here.
+          - Verify original survey dates, all bibliography metadata, journal formatting and ODMAP mapping.
+          - Verify 100-km historical and NZ-shard code equivalence and exact historical nested key identity; observation-level identity is not asserted.
+          - Inspect DOCX and figure layout, typography, numbering and accessibility.
+          - Review all original reviewer requests, especially outstanding M4-M1, distance-specific corrections, rank-deficient-column mechanism, and original figure annotations; dependent headline claims are not made.
+          - Confirm persistent archive DOI and reviewer-access permissions; Actions artifacts may expire.
+          - Independent simulated review of this exact assembled candidate remains pending.
+          """)
+          (p/'README.md').write_text('# GEB v3.7 reconstructed submission candidate\n\nMain manuscript, supporting information, response draft, figures, CSV tables, reproducibility materials and author checklist. See AUTHOR_CHECKLIST.md before submission. Source revision archive run 48408348476.\n')
+          print('Prepared',len(list(p.rglob('*'))),'entries')
+          PY
+          cd submission
+          for stem in geb_v3_7_submission_candidate geb_v3_7_supporting_information Response_to_reviewers Figure_captions; do
+            pandoc "$stem.md" -f markdown -t docx -o "$stem.docx"
+          done
+          python - <<'PY'
+          import pathlib,zipfile,hashlib
+          p=pathlib.Path('.')
+          for d in p.glob('*.docx'):
+              with zipfile.ZipFile(d) as z:assert z.testzip() is None and 'word/document.xml' in z.namelist()
+          files=sorted(x for x in p.rglob('*') if x.is_file())
+          (p/'SHA256SUMS').write_text(''.join(hashlib.sha256(x.read_bytes()).hexdigest()+'  '+str(x)+'\n' for x in files))
+          print('Candidate files validated:',len(files))
+          PY
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEB-v3.7-reconstructed-submission-candidate
+          path: submission/
+          if-no-files-found: error
